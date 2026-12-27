@@ -20,6 +20,17 @@ python = ""
 extra_args = []
 workflow = "workflows/qwen_image_t2i.json"
 
+# Node mapping into the API-format workflow JSON. Locate the node IDs by
+# node class and title in your exported workflow and adjust them here.
+# The example values match a typical Qwen-Image text-to-image workflow.
+[comfy.nodes]
+positive_prompt = { node = "6", input = "text" }
+negative_prompt = { node = "7", input = "text" }
+seed = { node = "3", input = "seed" }
+width = { node = "5", input = "width" }
+height = { node = "5", input = "height" }
+filename_prefix = { node = "9", input = "filename_prefix" }
+
 [defaults]
 page_width = 1800
 page_height = 2700

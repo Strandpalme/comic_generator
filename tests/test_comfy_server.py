@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from comic.comfy_server import build_command, comfy_server, health_url, start, stop
-from comic.config import ComfySettings
+from comic.config import ComfyNodes, ComfySettings, NodeMapping
 
 FAKE_MAIN = """
 import os
@@ -50,6 +50,18 @@ def _settings(tmp_path: Path, port: int) -> ComfySettings:
         port=port,
         python=sys.executable,
         workflow="wf.json",
+        nodes=_nodes(),
+    )
+
+
+def _nodes() -> ComfyNodes:
+    mapping = NodeMapping(node="6", input="text")
+    return ComfyNodes(
+        positive_prompt=mapping,
+        seed=mapping,
+        width=mapping,
+        height=mapping,
+        filename_prefix=mapping,
     )
 
 
@@ -60,6 +72,7 @@ def test_build_command_uses_configured_python_and_extra_args() -> None:
         python="/venv/bin/python",
         extra_args=["--lowvram"],
         workflow="wf.json",
+        nodes=_nodes(),
     )
     assert build_command(settings) == [
         "/venv/bin/python",
@@ -71,7 +84,9 @@ def test_build_command_uses_configured_python_and_extra_args() -> None:
 
 
 def test_build_command_defaults_to_python3() -> None:
-    settings = ComfySettings(dir="/tmp/comfy", port=1, workflow="wf.json")
+    settings = ComfySettings(
+        dir="/tmp/comfy", port=1, workflow="wf.json", nodes=_nodes()
+    )
     assert build_command(settings)[0] == "python3"
 
 
@@ -95,7 +110,11 @@ def test_start_waits_until_healthy_and_stop_terminates(
 def test_start_raises_when_process_exits_early(tmp_path: Path) -> None:
     (tmp_path / "main.py").write_text("import sys; sys.exit(3)\n", encoding="utf-8")
     settings = ComfySettings(
-        dir=str(tmp_path), port=_free_port(), python=sys.executable, workflow="wf.json"
+        dir=str(tmp_path),
+        port=_free_port(),
+        python=sys.executable,
+        workflow="wf.json",
+        nodes=_nodes(),
     )
 
     with pytest.raises(RuntimeError, match="exited early"):

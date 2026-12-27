@@ -14,6 +14,8 @@ def test_load_example_config() -> None:
     assert settings.paths.projects_root == "projects"
     assert settings.llama.port == 8080
     assert settings.comfy.port == 8188
+    assert settings.comfy.nodes.positive_prompt.node == "6"
+    assert settings.comfy.nodes.seed.input == "seed"
     assert settings.defaults.page_width == 1800
     assert settings.defaults.page_height == 2700
 

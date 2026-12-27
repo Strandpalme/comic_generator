@@ -28,6 +28,24 @@ class LlamaSettings(_ConfigModel):
     extra_args: list[str] = Field(default_factory=list)
 
 
+class NodeMapping(_ConfigModel):
+    """Points at one node input inside the ComfyUI workflow JSON."""
+
+    node: str = Field(min_length=1)
+    input: str = Field(min_length=1)
+
+
+class ComfyNodes(_ConfigModel):
+    """Workflow node mapping for the values the render phase replaces."""
+
+    positive_prompt: NodeMapping
+    negative_prompt: NodeMapping | None = None
+    seed: NodeMapping
+    width: NodeMapping
+    height: NodeMapping
+    filename_prefix: NodeMapping
+
+
 class ComfySettings(_ConfigModel):
     """Settings for the headless ComfyUI server."""
 
@@ -36,6 +54,7 @@ class ComfySettings(_ConfigModel):
     python: str = ""
     extra_args: list[str] = Field(default_factory=list)
     workflow: str
+    nodes: ComfyNodes
 
 
 class DefaultsSettings(_ConfigModel):

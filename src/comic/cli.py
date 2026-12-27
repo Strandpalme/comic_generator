@@ -7,6 +7,7 @@ import typer
 from comic.compose import compose_project_page
 from comic.config import Settings, load_settings
 from comic.init import init_project
+from comic.status import project_status
 
 app = typer.Typer(help="Generate and compose comic pages.")
 
@@ -51,6 +52,41 @@ def init(
     except (FileExistsError, ValueError) as error:
         raise typer.BadParameter(str(error)) from error
     typer.echo(f"Created project: {root}")
+
+
+@app.command()
+def status(
+    name: str = typer.Argument(..., help="Project name."),
+    config: Path = typer.Option(
+        Path("config.toml"),
+        "--config",
+        "-c",
+        help="Configuration file.",
+    ),
+) -> None:
+    """Show planning, rendering, and composition progress."""
+    settings = _load(config)
+    try:
+        report = project_status(settings.paths.projects_root, name)
+    except FileNotFoundError as error:
+        raise typer.BadParameter(str(error)) from error
+
+    typer.echo(f"{name} — {report.title}")
+    if not report.pages:
+        typer.echo("  no pages yet")
+    for page in report.pages:
+        if page.error:
+            typer.echo(f"  page {page.page:02d}: ERROR {page.error}")
+            continue
+        if not page.planned:
+            state = "not planned"
+        else:
+            state = (
+                f"planned, panels {page.panels_rendered}/{page.panels_total} rendered"
+            )
+        if page.composed:
+            state += ", composed"
+        typer.echo(f"  page {page.page:02d}: {state}")
 
 
 @app.command()

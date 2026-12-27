@@ -43,6 +43,15 @@ Existing `pages/NN/panels/<id>.png` files are used when present. Missing panel
 images are replaced by text-free placeholders. The composed page is written to
 `pages/NN/page.png`.
 
+## Check progress
+
+```bash
+uv run comic status <name>
+```
+
+Shows which pages are planned, how many panel images exist, and which pages
+are composed. Useful over SSH/tmux while long renders run.
+
 ## Project layout
 
 The `src/comic/` package contains the application code. The JSON files under

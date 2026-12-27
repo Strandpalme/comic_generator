@@ -35,3 +35,6 @@ filename_prefix = { node = "9", input = "filename_prefix" }
 page_width = 1800
 page_height = 2700
 font_path = ""
+# Panel render resolution: area limit and rounding (multiples of 16 pixels).
+render_max_pixels = 1000000
+render_multiple = 16

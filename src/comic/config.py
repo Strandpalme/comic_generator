@@ -63,6 +63,8 @@ class DefaultsSettings(_ConfigModel):
     page_width: int = Field(gt=0)
     page_height: int = Field(gt=0)
     font_path: str
+    render_max_pixels: int = Field(default=1_000_000, gt=0)
+    render_multiple: int = Field(default=16, gt=0)
 
 
 class Settings(_ConfigModel):

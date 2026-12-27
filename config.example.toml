@@ -15,6 +15,8 @@ extra_args = []
 [comfy]
 dir = ""
 port = 8188
+# Python interpreter of the ComfyUI venv; empty falls back to "python3".
+python = ""
 extra_args = []
 workflow = "workflows/qwen_image_t2i.json"
 

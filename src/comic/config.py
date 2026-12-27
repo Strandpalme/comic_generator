@@ -33,6 +33,7 @@ class ComfySettings(_ConfigModel):
 
     dir: str
     port: int = Field(ge=1, le=65535)
+    python: str = ""
     extra_args: list[str] = Field(default_factory=list)
     workflow: str
 

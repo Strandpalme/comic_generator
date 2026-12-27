@@ -1,271 +1,523 @@
-# Installations-Anleitung und Checkliste
+# Installation guide and checklist
 
-Schritt-für-Schritt-Anleitung für den Zielrechner: **Arch Linux, NVIDIA RTX 2080 Super
-(Turing, 8 GB VRAM, Compute Capability 7.5), headless**. Alle Schritte sind für
-`pacman`/`uv` geschrieben.
+## Scope and current status
 
-Wichtigste Regel der Pipeline: **LLM und Bildmodell laufen nie gleichzeitig.**
-Dieses Tool startet und beendet `llama-server` und ComfyUI selbst per `subprocess`.
+This guide is adapted for the verified local machine: Arch Linux, NVIDIA RTX 2080
+SUPER (Turing, 8 GB VRAM, compute capability 7.5), with the existing NVIDIA
+driver and CUDA installation. The target deployment is headless; the current
+graphical session must be taken into account when measuring VRAM.
 
-Alle mit ⚠️ markierten Punkte sind **nicht verifiziert** und müssen auf dem
-Zielrechner geprüft werden (siehe Abschnitt „Offene Punkte" am Ende).
+Completed installation and preparation steps:
 
-## Checkliste (Überblick)
+- created the comic-generator Python environment with Python 3.13.13;
+- cloned ComfyUI and created its Python 3.13 environment;
+- installed PyTorch `2.14.1+cu130`, torchvision `0.29.1+cu130`, and the
+  remaining ComfyUI requirements;
+- installed the `leejet/ComfyUI-GGUF` custom node and its Python requirements;
+- started ComfyUI headless for health and node-schema checks, then stopped it;
+- inspected the existing Hugging Face cache and selected the cached Qwen
+  Image 2.1 GGUF diffusion model and INT8-ConvRot text encoder;
+- downloaded the official Comfy-Org Qwen Image 2.1 VAE after explicit approval;
+- created symlinks for the cached GGUF and text encoder in ComfyUI's model
+  directories;
+- created an API-format workflow and a git-ignored local `config.toml`;
+- ran the project tests, Ruff, JSON/link checks, and configuration/workflow
+  substitution checks successfully;
+- completed one real panel render smoke test with the cached Qwen Image 2.1
+  GGUF model;
+- ran short Turing render verification with a 2-step baseline, `float16` and
+  `bfloat16` loader variants, and a 20-step baseline;
+- completed a 992×992, 50-step render with the production settings.
 
-1. ☐ NVIDIA-Treiber + CUDA installieren
-2. ☐ Build-Tools installieren (für llama.cpp)
-3. ☐ llama.cpp mit CUDA bauen → `llama-server` verfügbar
-4. ☐ llama.cpp-Flags verifizieren (`--n-cpu-moe`/`-ot`, Thinking-Steuerung)
-5. ☐ ComfyUI in eigener venv (`uv`) installieren
-6. ☐ ComfyUI-GGUF im **leejet-Fork** als Custom Node installieren
-7. ☐ Modelle laden: Qwen-Image-2.1 GGUF + Textencoder + VAE (+ LLM-GGUF)
-8. ☐ Beispiel-Workflow importieren, 1 Testbild erzeugen
-9. ☐ Workflow im **API-Format** exportieren → `workflows/qwen_image_t2i.json`
-10. ☐ Node-IDs ermitteln und in `config.toml` → `[comfy.nodes]` eintragen
-11. ☐ `config.toml` komplett ausfüllen
-12. ☐ Smoke-Test: `comic render --dry-run`, dann 1 Panel echt rendern
-13. ☐ Turing-Verifikation: fp16/bf16-Verhalten, VRAM-Spitze, Zeit pro Panel
+No system packages were changed. No LLM model was downloaded. The existing
+Strata Qwen4-35B-A3B installation was selected, added to the local
+configuration, and verified with a short live server/API test. M3 includes
+LLM process management and a two-step planner, verified with fake-API tests
+and a real `comic plan` smoke test. M4 build orchestration is implemented and
+covered by non-GPU integration tests and a real reduced-step two-model smoke
+test. One real panel render smoke test was completed successfully.
+Short and production-settings Turing render results are documented below;
+repeated controlled quality, VRAM, and timing verification remain open.
 
----
+> **Pipeline rule:** the LLM and the image model must never be loaded at the
+> same time. The CLI manages ComfyUI and the LLM server through context
+> managers. `build` sequences plan, render, and compose phases. A reduced-step
+> smoke test verified the handoff with both models; a full-resolution
+> production build remains a separate verification step.
 
-## 1. Treiber + CUDA
+## Checklist
 
-```bash
-sudo pacman -Syu nvidia nvidia-utils cuda
-```
+- [x] Verify the existing NVIDIA driver and CUDA installation.
+- [x] Verify the existing build tools (`git`, `cmake`, `base-devel`).
+- [x] Locate the existing `llama-server` binary and inspect its flags.
+- [x] Create the comic-generator Python environment with Python 3.13.
+- [x] Clone the ComfyUI source code.
+- [x] Create the ComfyUI Python environment and install a compatible PyTorch build.
+- [x] Install the remaining ComfyUI requirements and verify dependency consistency.
+- [x] Start ComfyUI headless and complete a health check.
+- [x] Install and inspect the GGUF custom node.
+- [x] Inspect the existing Hugging Face cache and select image-model components.
+- [x] Download and inspect the official Qwen Image 2.1 VAE.
+- [x] Link the cached GGUF and text encoder into ComfyUI.
+- [x] Create an API-format workflow and determine its actual node IDs.
+- [x] Write the git-ignored local `config.toml`.
+- [x] Run the project tests and Ruff checks.
+- [x] Run non-GPU configuration and workflow substitution checks.
+- [x] Select and configure the existing Strata Qwen4 GGUF model/server.
+- [x] Run a short Strata OpenAI API smoke test.
+- [x] Implement LLM server management for llama-server and Strata.
+- [x] Implement the two-step page planner with JSON-schema validation and retries.
+- [x] Install `jsonschema` in Strata's Python environment after approval.
+- [x] Run a real `comic plan` smoke test with Strata structured output.
+- [x] Implement the M4 `build` command and end-to-end pipeline.
+- [x] Run a real reduced-step two-model `comic build` smoke test.
+- [x] Run one real panel render smoke test.
+- [x] Run short Turing render verification (2-step baseline, fp16/bf16, and 20-step baseline).
+- [x] Run a 992×992/50-step render with the production settings.
+- [ ] Repeat controlled 1 MP/50-step Turing verification (VRAM, quality, and timing).
+- [ ] Investigate the ComfyUI `invalid value encountered in cast` warning and verify black/NaN behavior.
 
-Gegebenenfalls neu starten, dann prüfen:
+## 1. Existing driver, CUDA, and build tools
 
-```bash
-nvidia-smi          # muss die RTX 2080 Super zeigen
-nvcc --version      # CUDA-Toolkit
-```
+The following components are already present and were checked without
+installing anything:
 
-⚠️ *Nicht verifiziert:* Ob die aktuelle Arch-`cuda`-Version ohne Einschränkung
-für sm_75 (Turing) baut. Für ComfyUI wird faktisch nur das PyTorch-Wheel
-(Schritt 5) benötigt, nicht das volle Toolkit; das Toolkit wird für den
-llama.cpp-Build (Schritt 3) gebraucht.
+| Component | Observed state |
+|---|---|
+| GPU | NVIDIA GeForce RTX 2080 SUPER, 8192 MiB, compute capability 7.5 |
+| NVIDIA driver | `nvidia-open-lts 1:620.85.02-6`, `nvidia-utils 620.85.02-1` |
+| CUDA toolkit | `cuda 13.5.1-1`, `nvcc` release 13.5 |
+| CUDA target | `nvcc --list-gpu-code` includes `sm_75` |
+| Build tools | `git`, `cmake`, and `base-devel` are installed |
 
-## 2. Build-Tools
-
-```bash
-sudo pacman -S --needed git cmake base-devel
-```
-
-## 3. llama.cpp mit CUDA (Phase 1: Planung)
-
-Zwei Wege — Entscheidung beim Betreiber:
-
-**A) Selbst bauen (empfohlen, weil die Flags dann direkt prüfbar sind):**
-
-```bash
-git clone https://github.com/ggml-org/llama.cpp
-cd llama.cpp
-cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=75
-cmake --build build --config Release -j
-```
-
-Das Binary liegt unter `build/bin/llama-server`.
-
-**B) AUR-Paket:** Aktuellen Paketnamen mit `yay -Ss llama.cpp` bzw. auf
-archlinux.org/packages prüfen; bewusst kein Paketname hier fixiert, weil der
-Paketstand nicht garantiert werden kann.
-
-**Danach die offenen Flags verifizieren (nicht raten):**
-
-```bash
-llama-server --help | grep -iE "moe|cpu-moe|-ot"
-llama-server --help | grep -iE "thinking|reasoning|chat-template"
-```
-
-Damit geklärt: Exakt-Flag für MoE-Expert-Offloading (`--n-cpu-moe` vs. `-ot`)
-und das Ein-/Ausschalten von Thinking im Qwen4-Chat-Template.
-
-## 4. ComfyUI in eigener venv
-
-```bash
-git clone https://github.com/comfyanonymous/ComfyUI ~/ComfyUI
-cd ~/ComfyUI
-uv venv .venv
-source .venv/bin/activate
-uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
-uv pip install -r requirements.txt
-```
-
-⚠️ *Nicht verifiziert:* Ob `cu126` die richtige Wheel-Variante ist. Prüfen mit:
+Useful read-only checks:
 
 ```bash
-python -c "import torch; print(torch.__version__, torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+nvidia-smi
+nvcc --version
+nvcc --list-gpu-code | grep sm_75
 ```
 
-Ausgabe muss `True` und die RTX 2080 Super sein.
+The earlier draft's `sudo pacman -Syu nvidia nvidia-utils cuda` command is not
+the right instruction for this machine: the local package database does not
+contain a package named `nvidia`, and `-Syu` would also request a full system
+upgrade. Keep the working driver/CUDA installation unless the user explicitly
+decides otherwise. System package installation remains a user action.
 
-## 5. ComfyUI-GGUF: leejet-Fork (wichtig!)
+## 2. LLM server: Strata Qwen4
+
+The user selected the existing Strata installation for Qwen4-35B-A3B. No LLM
+model was downloaded. Strata uses its own `q4-lite` engine and prepared model
+layout; its files must not be assigned blindly to the vanilla `llama-server`.
+
+The selected local files are:
+
+- native GGUF model view: `/home/kevin/.local/share/strata/Strata-data/models/qwen4-35b-a3b/trunk40.gguf`;
+- Strata run configuration: `/home/kevin/.local/share/strata/install/strata-qwen4-35b-a3b-ud-q4_k_xl.json`;
+- OpenAI-compatible Python server: `/home/kevin/.local/share/strata/terminal/0.1.78/serve/server.py`;
+- Strata Python interpreter: `/home/kevin/.local/share/strata/terminal/0.1.78/python/bin/python3.12`;
+- engine: `/home/kevin/.local/share/strata/components/shapes/q4_lite/engine/0.1.79-linux-x86_64-cuda-cuda13/strata`.
+
+The run configuration supplies the tokenizer, PLE shard, expert profile and GPU
+settings. The local `config.toml` records the native model in `model_path` and
+places the server script and arguments after `server_binary` in `extra_args`.
+The equivalent server command is:
 
 ```bash
-cd ~/ComfyUI/custom_nodes
-git clone https://github.com/leejet/ComfyUI-GGUF
-cd ComfyUI-GGUF
-uv pip install -r requirements.txt
+/home/kevin/.local/share/strata/terminal/0.1.78/python/bin/python3.12 \
+  /home/kevin/.local/share/strata/terminal/0.1.78/serve/server.py \
+  --engine strata \
+  --config /home/kevin/.local/share/strata/install/strata-qwen4-35b-a3b-ud-q4_k_xl.json \
+  --host 127.0.0.1 \
+  --port 8080
 ```
 
-**Nicht** den `city96`-Fork nehmen: Der kennt die `qwen_image21`-Architektur
-nicht und wirft `Unexpected architecture type in GGUF file`. Die Modell-Card
-von leejet weist ausdrücklich auf den eigenen Fork hin; `city96` ist nach
-Angaben nicht mehr aktiv gepflegt.
+The server is bound to localhost and is started without `--open`, so it does
+not open a browser. The inspected run configuration contains no API key; do not
+expose this port to other machines without adding authentication. The existing
+`n_gpu_layers` and `n_cpu_moe` keys remain for schema compatibility, but
+Strata's run configuration controls GPU and MoE placement.
 
-Der Loader-Node im Fork heißt `UnetLoaderGGUF` (im Workflow-Editor per
-Doppelklick auf den Node gegenprüfen).
+The Python server's `--help` output was inspected successfully. The server,
+engine, tokenizer and run-configuration paths exist, and `load_settings()`
+accepts the local configuration.
 
-## 6. Modelle
+A short live test was then completed with the approved server command:
 
-**Bildmodell (aus `leejet/Qwen-Image-2.1-GGUF` auf Hugging Face):**
+- the server started on `127.0.0.1:8080` without opening a browser, and the
+  Qwen4 model loaded successfully;
+- `/health` and `/v1/models` returned HTTP 200, reported the model as loaded,
+  and confirmed the 262144-token context;
+- a chat completion with `reasoning_effort = "off"` and `max_tokens = 16`
+  returned HTTP 200, content `OK`, `finish_reason = "stop"`, two completion
+  tokens and zero reasoning tokens; the tiny request ran at about 25.8 tokens/s;
+- the server was stopped afterwards. Ports 8080 and 8188 were free, no relevant
+  server process remained, and `nvidia-smi` showed 271 MiB used again.
 
-| Datei | Größe (ca.) | Hinweis |
+The test log is `projects/smoke_qwen21/logs/strata-live-test.log`; it contains
+no error or out-of-memory markers. During loading, RAM was tight (about 3.2 GiB
+available and no swap), so the sequential LLM/image phases remain important.
+The observed GPU use was not a controlled peak measurement.
+
+M3 now provides `llm_server.py`, `planner.py`, and `comic plan`. The local
+configuration uses `server_type = "strata"`, `server_cwd`, and the API
+`model_name`; the optional `[planner]` block controls `reasoning_effort`,
+`temperature`, and `max_tokens`. Existing configurations default to
+`server_type = "llama"` and need no migration. The planner makes separate 1b
+and 1c requests with Pydantic-generated JSON schemas, validates the results,
+retries twice with error feedback, and writes raw responses under the project
+`logs/` directory. Its unit tests use a fake API. A real `comic plan` smoke
+test then completed for `m3_plan_smoke`: both calls returned HTTP 200, the
+three-row plan contained three panels with deterministic seeds, English
+scenes, and German dialog, and raw responses were saved. `comic render
+--dry-run` built all final prompts without starting ComfyUI, and Strata was
+stopped afterwards.
+
+After explicit approval, `jsonschema 4.26.0` was installed with `uv` into
+Strata's own Python environment. Strata's `prepare_format()` was verified with
+a schema without starting the model, so server-side schema validation is now
+available for planner requests.
+
+The local `defaults.font_path` is `/usr/share/fonts/TTF/DejaVuSans.ttf` so
+German dialog renders with the required Unicode characters. A separate
+placeholder composition, `projects/m3_plan_smoke/pages/01/page_unicode.png`,
+was visually checked successfully. The first test plan predates the prompt
+rule that leaves bubble coordinates unset; future plans use anchors only.
+
+The older vanilla binary `/home/kevin/.unsloth/llama.cpp/build/bin/llama-server`
+was inspected previously (version `1.1.1-dev`, build 13171), but it is not the
+selected server for this Strata installation. Its `--help` flags do not verify
+Strata model compatibility; in particular, `-ot` means `--override-tensor`,
+not MoE offloading.
+
+## 3. Comic-generator Python environment
+
+The following command was run successfully:
+
+```bash
+uv sync --directory /home/kevin/projects/comic_generator --python 3.13
+```
+
+It created `/home/kevin/projects/comic_generator/.venv` with CPython 3.13.13 and
+installed the locked project and development dependencies. The project imports
+`httpx`, `pydantic`, `Pillow`, and `typer` successfully from that environment.
+
+Run the project checks with:
+
+```bash
+uv run --directory /home/kevin/projects/comic_generator pytest
+uv run --directory /home/kevin/projects/comic_generator ruff check .
+uv run --directory /home/kevin/projects/comic_generator ruff format --check .
+```
+
+## 4. ComfyUI source checkout
+
+The source-only installation was performed with:
+
+```bash
+git clone --depth 1 https://github.com/comfyanonymous/ComfyUI /home/kevin/ComfyUI
+```
+
+Observed source revision:
+
+```text
+3640a9fa3db75e9cfc47a5f6f80e20f0ed6008ed
+```
+
+The environment and dependencies were installed with:
+
+```bash
+uv venv --python 3.13 /home/kevin/ComfyUI/.venv
+uv pip install --index-strategy unsafe-best-match \
+  --python /home/kevin/ComfyUI/.venv/bin/python \
+  'torch==2.14.1+cu130' 'torchvision==0.29.1+cu130' \
+  --index-url https://download.pytorch.org/whl/cu130 \
+  --extra-index-url https://pypi.org/simple
+uv pip install --python /home/kevin/ComfyUI/.venv/bin/python \
+  -r /home/kevin/ComfyUI/requirements.txt
+```
+
+The local ComfyUI documentation recommends stable `cu130` PyTorch for this
+version; the earlier `cu126` suggestion was not used. The installed versions
+are `torch 2.14.1+cu130` and `torchvision 0.29.1+cu130`. After the GGUF node
+requirements were installed, `uv pip check` reported all 109 packages as
+compatible.
+
+A small CUDA tensor operation succeeded. The observed device was
+`NVIDIA GeForce RTX 2080 SUPER`, compute capability `(7, 5)`, with
+`cuda_available=True`.
+
+ComfyUI was started on `127.0.0.1:8188` first with custom nodes disabled for a
+health check and then with the GGUF node enabled for node-schema queries. The
+`/system_stats` health check returned ComfyUI 0.50.0, Python 3.13.13,
+PyTorch 2.14.1+cu130, and the RTX 2080 Super. The test server was stopped
+afterwards and port 8188 is free again. The startup log recommends
+`/api/system_stats` for future health checks.
+
+## 5. GGUF custom node and models
+
+The GGUF node was cloned with:
+
+```bash
+git clone --depth 1 https://github.com/leejet/ComfyUI-GGUF \
+  /home/kevin/ComfyUI/custom_nodes/ComfyUI-GGUF
+uv pip install --python /home/kevin/ComfyUI/.venv/bin/python \
+  -r /home/kevin/ComfyUI/custom_nodes/ComfyUI-GGUF/requirements.txt
+```
+
+Observed node revision:
+
+```text
+ff8d48666758866bcc9e93b22e1e07cb636e084f
+```
+
+The installed node registers `UnetLoaderGGUF`, `UnetLoaderGGUFAdvanced`, and
+`CLIPLoaderGGUF`. Its loader code contains `qwen_image21` architecture support.
+The node README contains outdated fork references, so compatibility statements
+in this guide are based on the inspected code and ComfyUI's `/object_info`
+responses rather than on the README.
+
+### Cached diffusion model and text encoder
+
+The following existing cache files were linked into ComfyUI without copying the
+large files:
+
+| Component | Cache snapshot | ComfyUI link |
 |---|---|---|
-| `qwen_image_2.1-Q4_K.gguf` | ~4,2 GB | **Empfohlener Startpunkt für 8 GB VRAM** |
-| `qwen_image_2.1-Q5_0.gguf` | ~5,1 GB | Kandidat, falls VRAM-Spitze es zulässt |
-| `qwen_image_2.1-Q8_0.gguf` | ~7,7 GB | Zu groß zusammen mit Textencoder/VAE |
+| Diffusion model | `models--unsloth--Qwen-Image-2.1-GGUF/snapshots/2c31ccd392b367a6637841a143813320a02dff55/qwen-image-2.1-Q4_K_M.gguf` | `/home/kevin/ComfyUI/models/diffusion_models/qwen-image-2.1-Q4_K_M.gguf` |
+| Text encoder | `models--unsloth--Qwen-Image-2.1-FP8/snapshots/bb21a8ba7f0371c19ad1f72c82a5e8fc10f39939/Qwen-Image-2.1-text_encoder-INT8-ConvRot.safetensors` | `/home/kevin/ComfyUI/models/text_encoders/Qwen-Image-2.1-text_encoder-INT8-ConvRot.safetensors` |
 
-Zielordner: `~/ComfyUI/models/diffusion_models/`
+The diffusion file is 4,199,565,024 bytes and has GGUF magic/version 3. The
+text encoder is 9,349,769,248 bytes and is a safetensors file with INT8-ConvRot
+quantization metadata. The workflow uses the standard `CLIPLoader` with
+`type = "qwen_image"`; the GGUF loader is used for the diffusion model.
 
-**Textencoder + VAE (aus `Comfy-Org/Qwen-Image-2.1` auf Hugging Face):**
+The unquantized `unsloth/Qwen-Image-2.1` snapshot is incomplete: its transformer
+shards are missing. It was not used. The cached Diffusers-style VAE was also not
+used because its `norm.gamma` keys do not match the inspected ComfyUI loader's
+conversion marker. The official Comfy-Org VAE was downloaded instead with the
+user's approval.
 
-| Datei | Unterordner | Zielordner |
+### Official VAE
+
+Downloaded file:
+
+```text
+/home/kevin/ComfyUI/models/vae/qwen_image_2.1_vae_bf16.safetensors
+```
+
+Source:
+
+```text
+https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors
+```
+
+Observed size: 675,509,688 bytes. Its safetensors header identifies
+`qwen_image_2.1_vae` and contains the Qwen Image 2.1 decoder keys expected by
+the inspected ComfyUI loader. This is a header check, not a successful VAE
+load or decode test.
+
+## 6. Workflow and node mapping
+
+The API-format workflow is:
+
+```text
+/home/kevin/projects/comic_generator/workflows/qwen_image_t2i.json
+```
+
+It contains nine nodes with these IDs and classes:
+
+| ID | Class | Purpose |
 |---|---|---|
-| `qwen3vl_8b_fp8_scaled.safetensors` | `text_encoders/` | `~/ComfyUI/models/text_encoders/` |
-| `qwen_image_2.1_vae_bf16.safetensors` | `vae/` | `~/ComfyUI/models/vae/` |
+| `1` | `UnetLoaderGGUF` | Load the cached GGUF diffusion model |
+| `2` | `CLIPLoader` | Load the cached text encoder with `type = "qwen_image"` |
+| `3` | `KSampler` | Sample with seed, prompt, and latent inputs |
+| `4` | `VAELoader` | Load the official VAE |
+| `5` | `EmptySD3LatentImage` | Create the panel latent with configurable width and height |
+| `6` | `CLIPTextEncode` | Positive prompt |
+| `7` | `CLIPTextEncode` | Negative prompt |
+| `8` | `VAEDecode` | Decode the sampled latent |
+| `9` | `SaveImage` | Save the rendered image |
 
-Diese Dateinamen stammen aus dem von leejet mitgelieferten Beispiel-Workflow
-(dieselben Dateien sind in den Modell-Metadaten der Nodes hinterlegt).
+The local `config.toml` maps the values replaced by `render.py` as follows:
 
-**Turing-Warnungen (AGENTS.md: nicht annehmen, testen):**
+| Setting | Node and input |
+|---|---|
+| `positive_prompt` | node `6`, input `text` |
+| `negative_prompt` | node `7`, input `text` |
+| `seed` | node `3`, input `seed` |
+| `width` | node `5`, input `width` |
+| `height` | node `5`, input `height` |
+| `filename_prefix` | node `9`, input `filename_prefix` |
 
-- Der Textencoder ist eine **fp8**-Datei. Turing hat keine native fp8-
-  Beschleunigung. Das Konzept lagert den Textencoder in den RAM und nutzt ihn
-  pro Prompt nur einmal — ob er trotzdem startet, ist ein Testpunkt. Das
-  Repo listet alternativ `qwen3vl_8b_int8_convrot.safetensors` als Variante.
-- Die VAE ist **bf16**. Turing kann bf16 nur emulieren. Falls VAE-Decode
-  langsam oder fehlerhaft ist, nach einer fp16-VAE-Variante schauen.
+The sampler starts with 50 steps, CFG 4, `euler`, and `simple`, based on the
+local Qwen blueprint. The smoke test completed all 50 steps successfully with
+`--lowvram`. Further quality and performance evaluation and repeated controlled
+VRAM measurements remain open.
 
-**LLM (Phase 1):** Qwen4-35B-A3B GGUF (Q4-Klasse) z. B. nach `~/models/`;
-der Pfad kommt in `config.toml` → `llama.model_path`.
+The local `config.toml` is git-ignored. `config.example.toml` remains the
+portable example and is covered by the project tests. Use absolute paths for
+local configuration where possible. `comfy_server.py` does not expand `~`, and
+relative workflow paths are resolved from the current working directory.
 
-## 7. Workflow bauen + API-Export (headless via SSH-Tunnel)
+## 7. Tests and smoke tests
 
-Auf dem Rechenrechner (headless) starten, am Client-Rechner im Browser öffnen:
+The project checks were run successfully:
 
-```bash
-# auf dem Server:
-cd ~/ComfyUI && .venv/bin/python main.py --port 8188
-# auf dem Client:
-ssh -L 8188:127.0.0.1:8188 user@server
-# dann im Browser: http://localhost:8188
+```text
+134 passed
+All checks passed!
 ```
 
-1. Das mitgelieferte Beispiel-Workflow `qwen_image_2_1_t2i_gguf.json` (aus dem
-   leejet-Repo) im UI importieren.
-2. Einmal testen (erzeugt z. B. „a lovely cat holding a sign").
-3. Dann über **Export (API)** als `workflows/qwen_image_t2i.json` in das Repo
-   legen.
+M3 and M4 add process-manager, planner, retry, cleanup, build-orchestration,
+and CLI tests. These use fake HTTP APIs and fake subprocesses; they do not
+load a model. The M4 integration test also writes a real composed `page.png`
+with fake panel images.
 
-Der Beispiel-Workflow nutzt folgende Nodes (im API-Export an diesen
-`class_type`-Namen erkennen):
+`git diff --check` also passed. A separate non-GPU script verified that:
 
-| Node | `class_type` | Zweck |
-|---|---|---|
-| UNet-Loader | `UnetLoaderGGUF` | Qwen-Image-2.1 GGUF |
-| Prompt | `TextEncodeQwenImage21` | positiver **und** negativer Prompt in einem Node |
-| CLIP-Loader | `CLIPLoader` | Textencoder (Typ `qwen_image`) |
-| VAE-Loader | `VAELoader` | `qwen_image_2.1_vae_bf16.safetensors` |
-| Latent | `EmptyLatentImage` | Breite/Höhe |
-| Sampler | `KSampler` | Seed (Steps 25, cfg 1, euler/simple im Beispiel) |
-| Saving | `SaveImageAdvanced` | Ausgabe-Dateiname |
+- the workflow is valid JSON with nine unique node IDs and valid links;
+- `load_settings()` accepts the local `config.toml`;
+- `apply_workflow()` replaces prompt, negative prompt, seed, dimensions, and
+  filename prefix;
+- all three model links resolve to existing files.
 
-## 8. Node-IDs ermitteln → `[comfy.nodes]`
+A real `comic render` smoke test was completed for `smoke_qwen21`, page 1,
+panel `p01`. The manually created `plan.json` was validated, and the CLI dry
+run reported `816×1232` at seed `42`. ComfyUI completed `50/50` steps in
+`13:33` (about `16.3 s/step`), wrote `pages/01/panels/p01.png` (816×1232 RGBA,
+1,238,217 bytes) and `p01.meta.json`, and was stopped afterwards. `comic status`
+reports `planned, panels 1/1 rendered`. The PNG was opened and verified
+successfully; no error markers were found in the ComfyUI log. That render test
+predated M3 and used a manually created `plan.json`; M3 now provides
+`comic plan` for future plans.
 
-In der exportierten **API-JSON** die Nodes per `class_type` finden; die
-JSON-Schlüssel sind die Node-IDs. Mapping in `config.toml`:
+This was one successful Qwen Image 2.1 GGUF render with `--lowvram`; it does
+not constitute a full Turing verification.
 
-```toml
-[comfy.nodes]
-positive_prompt = { node = "<id von TextEncodeQwenImage21>", input = "prompt" }
-negative_prompt = { node = "<id von TextEncodeQwenImage21>", input = "negative_prompt" }
-seed            = { node = "<id von KSampler>",              input = "seed" }
-width           = { node = "<id von EmptyLatentImage>",      input = "width" }
-height          = { node = "<id von EmptyLatentImage>",      input = "height" }
-filename_prefix = { node = "<id von SaveImageAdvanced>",     input = "filename_prefix" }
-```
+### Short Turing render matrix
 
-Die Render-Engine (`src/comic/workflow.py`) ersetzt nur diese Eingaben und
-gibt sonst klare Fehler, wenn eine ID falsch ist — niemals hardcodierte
-Node-IDs im Code.
+The git-ignored `projects/turing_render_verify/` project used separate
+configurations and workflows, so the production `config.toml` and the original
+50-step workflow were not changed. Every short test used the same prompt, seed
+`42`, a 256×256 panel, and `--lowvram`. No LLM server was started for these
+render-only tests.
 
-⚠️ *Offener Punkt:* `TextEncodeQwenImage21` hat zusätzlich ein
-`resolution`-Widget (Default 1024). Beim echten Test prüfen, ob dieses Widget
-die Latent-Größe überschreibt oder ob `EmptyLatentImage` gewinnt.
+| Variant | Sampler steps | ComfyUI prompt time | VRAM peak | Result |
+|---|---:|---:|---:|---|
+| Default `UnetLoaderGGUF` | 2/2 | 26.17 s | 7527 MiB | Valid, non-black but abstract test image |
+| Advanced loader, `dequant_dtype = "float16"` | 2/2 | 25.84 s | 7474 MiB | Valid PNG; pixels identical to the default variant |
+| Advanced loader, `dequant_dtype = "bfloat16"` | 2/2 | 26.72 s | 7609 MiB | Valid PNG with different pixels |
+| Default loader | 20/20 | 60.00 s | 7520 MiB | Valid image with a recognizable comet and mountain landscape |
 
-## 9. `config.toml`
+All four CLI processes exited with status 0, wrote valid PNG and metadata
+files, and stopped ComfyUI afterwards. The 20-step run took about 1.87 s per
+sampler iteration; the prompt time also includes model/VAE work. The two-step
+images are not a quality assessment. The 20-step image was visually inspected;
+full-resolution quality and consistency still need evaluation.
 
-```bash
-cp config.example.toml config.toml
-```
+The `float16` result does **not** establish that forced float16 dequantization
+is safer or faster: at this tiny resolution it was pixel-identical to the
+default run. The `bfloat16` difference also does not establish better quality.
+Repeated, controlled tests at the production resolution and step count are
+required before choosing a dtype.
 
-Auszufüllen:
+The VRAM values are peaks from `nvidia-smi` samples taken every 0.2 seconds.
+They include the graphical session and other GPU users, so they are not
+model-only or controlled peak measurements. ComfyUI logged
+`RuntimeWarning: invalid value encountered in cast` in the three 2-step runs
+(default, `float16`, and `bfloat16`). It did not appear in the 20-step or the
+production-settings run. The warning remains to be investigated; the affected
+runs must not be described as proof of NaN-free or black-image-free inference.
+The installed GGUF node exposes no FP8 option, and FP8 was not tested.
 
-- `paths.projects_root` — Projektordner
-- `llama.server_binary` — Pfad zum `llama-server`-Binary (Schritt 3)
-- `llama.model_path` — Pfad zum Qwen4-35B-A3B GGUF
-- `llama.n_gpu_layers`, `llama.n_cpu_moe`, `llama.ctx_size` — Experimentierwerte
-- `comfy.dir` — `~/ComfyUI` (Tilde im Code expandieren oder absoluten Pfad angeben)
-- `comfy.python` — `~/ComfyUI/.venv/bin/python` (Interpreter der ComfyUI-venv)
-- `comfy.workflow` — `workflows/qwen_image_t2i.json`
-- `comfy.extra_args` — z. B. `["--lowvram"]` bei Out-of-Memory
-- `[comfy.nodes]` — aus Schritt 8
-- `defaults.font_path` — Comic-Font-Datei (ins Projekt oder Repo legen)
-- `defaults.render_max_pixels` / `render_multiple` — Defaults (1 MP / 16 px) i. d. R. belassen
+Detailed measurements and logs are in
+`projects/turing_render_verify/logs/comparison-summary.json` and the
+`vram-*.log`, `render-*-cli.log`, and `comfy.log` files in the same directory.
 
-## 10. Smoke-Test
+### Production-settings render
 
-```bash
-uv run comic init testcomic
-# plan.json anlegen (der Plan-Befehl 'comic plan' kommt mit M3 noch;
-# Vorlage: tests/test_render.py::_project_page oder KONZEPT.md Abschnitt 5)
-uv run comic render testcomic --dry-run     # Prompts + Größen prüfen, keine GPU
-uv run comic render testcomic --panel p01   # echtes Rendern eines Panels
-```
+A separate page (`pages/05`) then used the unchanged production `config.toml`
+and `workflows/qwen_image_t2i.json`: 50 steps, `render_max_pixels = 1000000`,
+`--lowvram`, and no LLM server. The dry run selected 992×992 (984,064 pixels).
+The render completed `50/50` steps in `00:14:28` (868 seconds, about 16.93 s
+per sampler iteration), with a sampled VRAM peak of 7615 MiB. It wrote a valid
+992×992 PNG (1,307,514 bytes) and metadata; the image was visually inspected
+and shows the comet and mountain scene.
 
-Beim echten Rendern startet das Tool ComfyUI selbst, rendert die Panels und
-beendet den Server wieder. Das ComfyUI-Log liegt unter
-`projects/testcomic/logs/comfy.log`. Panels mit passender `.meta.json`
-(gleicher Prompt + Seed) werden übersprungen; `--force` erzwingt das
-Neurendern.
+The first attempt was stopped before completion because the default 900 s
+HTTP timeout was expected to be too short for this render. The successful
+rerun used the same orchestration with a test-only 1800 s timeout; no
+repository code or configuration was changed. The partial attempt produced no
+panel output.
 
-## 11. Turing-Verifikation (offene Punkte aus KONZEPT.md Abschnitt 13)
+This is one successful production-settings render, not a repeated controlled
+stability or quality study. Further prompts, resolutions, dtype comparisons,
+and flash-attention tests remain open. Detailed results are in
+`logs/render-production-summary.json` and
+`logs/vram-production-final-summary.json`.
 
-- **fp16/bf16 stabil?** Erzeugtes Bild öffnen: schwarz oder NaN? Falls ja,
-  betroffene Teile in ComfyUI auf fp32 umstellen und erneut testen.
-- **VRAM-Spitze bei ~1 MP:** `nvidia-smi -l 1` parallel zum Render laufen
-  lassen; erst danach entscheiden, ob Q5_0 statt Q4_K möglich ist.
-- **Zeit pro Panel messen:** Davon hängt ab, ob Schritte-Zahl oder Auflösung
-  gesenkt werden müssen.
-- **Textencoder fp8 auf Turing:** Startet der `CLIPLoader` mit der fp8-Datei,
-  oder braucht es die `int8_convrot`-Variante?
-- **LLM:** `llama-server` manuell starten und mit einem kurzen Chat-Test die
-  Flags aus Schritt 3 gegenprüfen.
-- **Flash-Attention:** Ob llama.cpp (CUDA-Build) auf dieser Karte Flash
-  Attention für das gewählte Quant stabil nutzen kann — ebenfalls erst im
-  Test klären.
+## 8. M4 build orchestration
 
----
+`src/comic/build.py` provides `build_project()` and the CLI command
+`comic build`. The command plans missing pages, renders the selected panels,
+and composes the selected pages in that order. The LLM server is stopped
+before ComfyUI starts, and ComfyUI is stopped before composition.
 
-## Offene Punkte (bewusst nicht verifiziert)
+Page selection is explicit and resumable:
 
-- Exakte llama.cpp-Flags für Expert-Offloading und Thinking-Steuerung in der
-  installierten Version (Schritt 3 löst das).
-- Ob `city96`-GGUF irgendwann `qwen_image21` unterstützt — aktuell: nein,
-  leejet-Fork verwenden.
-- Reale VRAM-Spitzen und Geschwindigkeit auf der RTX 2080 Super.
-- Stabilität von fp8-Textencoder und bf16-VAE auf Turing.
-- Aktualität des leejet-Forks zum Zeitpunkt der Installation (GitHub-Commits
-  unter github.com/leejet/ComfyUI-GGUF prüfen).
+- `--page N` builds exactly one page;
+- `--pages N` builds the next N pages starting at the first unplanned page;
+- without either option, all existing plans are built, or page 1 is planned
+  when the project has no plans;
+- existing `plan.json` files are reused, while missing pages are planned in
+  order so earlier beat summaries are available to later pages;
+- `--force` re-renders panels but never replaces an existing plan.
+
+`render_project()` accepts the build's explicit `page_numbers` list and uses
+one ComfyUI context for all selected pages. It checks panel PNG and metadata
+files before starting the server; if every selected panel is current, no
+ComfyUI process is started. Composition still writes the selected `page.png`
+files after rendering finishes.
+
+The non-GPU M4 integration test runs the real build orchestration with a fake
+LLM, fake ComfyUI panel writer, and real composition, and verifies the panel,
+metadata, and `page.png` outputs.
+
+A real reduced-step build then completed for `m4_build_smoke` using its
+separate `config-smoke.toml` and `workflow-smoke.json` (2 sampler steps,
+250000-pixel render limit, 2048 planning tokens). It produced a `one_plus_two`
+plan with three panels; every panel completed `2/2` steps and wrote a valid
+PNG and metadata file, and `page.png` is a valid 1800×2700 image. The logs
+show Strata stopping before ComfyUI started, and both servers stopping after
+the build. Ports 8080 and 8188 were free afterwards, and no error markers were
+found. The original configuration and 50-step workflow were not changed.
+
+A direct resume check confirmed that all three panels are up to date and that
+`render_project()` does not start ComfyUI when no render is pending. The
+reduced step count and resolution verify orchestration and model handoff, not
+final image quality or production performance.
+
+## 9. Remaining verification points
+
+The following items remain open and must be verified locally rather than
+assumed:
+
+- controlled Turing stability and VRAM testing at the production resolution
+  and step count, including repeated runs;
+- image-quality assessment and consistency beyond the single smoke-test prompt;
+- investigation of the `invalid value encountered in cast` warning seen in the
+  short ComfyUI runs, including checks for black images or NaN-like output;
+- model-specific PyTorch/ComfyUI kernels on Turing;
+- longer Strata reasoning, generation, and structured-output quality tests;
+- RAM headroom during model loading and planning workloads (the smoke test had
+  about 3.2 GiB available and no swap);
+- CUDA model loading and flash-attention stability on Turing for the selected
+  Strata engine;
+- repeated full-resolution `--lowvram` runs, controlled VRAM peaks, image
+  quality, and timing across prompts and resolutions;
+- real planner retry behavior and multi-page consistency;
+- a full-resolution build with the original 50-step workflow and controlled
+  quality and performance measurements;
+
+The LLM and image model must remain sequential in every future test.

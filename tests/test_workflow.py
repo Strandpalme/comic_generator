@@ -115,3 +115,17 @@ def test_load_workflow(tmp_path: Path) -> None:
     path.write_text(json.dumps(WORKFLOW), encoding="utf-8")
 
     assert load_workflow(path) == WORKFLOW
+
+
+def test_bundled_qwen_workflow_supports_config_mapping() -> None:
+    path = Path(__file__).resolve().parents[1] / "workflows" / "qwen_image_t2i.json"
+    workflow = load_workflow(path)
+
+    result = apply_workflow(workflow, NODES, VALUES)
+
+    assert result["6"]["inputs"]["text"] == VALUES.positive_prompt
+    assert result["7"]["inputs"]["text"] == VALUES.negative_prompt
+    assert result["3"]["inputs"]["seed"] == VALUES.seed
+    assert result["5"]["inputs"]["width"] == VALUES.width
+    assert result["5"]["inputs"]["height"] == VALUES.height
+    assert result["9"]["inputs"]["filename_prefix"] == VALUES.filename_prefix

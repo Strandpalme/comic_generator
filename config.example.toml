@@ -6,11 +6,23 @@ projects_root = "projects"
 [llama]
 server_binary = "llama-server"
 model_path = ""
+# Optional OpenAI API model identifier; empty omits the request field.
+model_name = ""
+# "llama" starts llama-server; "strata" starts the Strata Python server.
+server_type = "llama"
+# Optional working directory; empty uses the current working directory.
+server_cwd = ""
 port = 8080
 ctx_size = 8192
 n_gpu_layers = -1
 n_cpu_moe = 0
 extra_args = []
+
+[planner]
+# Optional Strata reasoning effort; empty omits the request field.
+reasoning_effort = ""
+temperature = 0.7
+max_tokens = 4096
 
 [comfy]
 dir = ""
@@ -34,6 +46,7 @@ filename_prefix = { node = "9", input = "filename_prefix" }
 [defaults]
 page_width = 1800
 page_height = 2700
+# Unicode font supporting the project's dialog language; empty uses Pillow's default.
 font_path = ""
 # Panel render resolution: area limit and rounding (multiples of 16 pixels).
 render_max_pixels = 1000000

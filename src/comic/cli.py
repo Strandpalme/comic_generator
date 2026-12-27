@@ -3,12 +3,15 @@
 import logging
 from pathlib import Path
 
+import httpx
 import typer
 
+from comic.build import build_project
 from comic.compose import compose_project_page
 from comic.config import Settings, load_settings
 from comic.init import init_project
 from comic.paths import project_dir
+from comic.planner import plan_project
 from comic.prompts import load_characters
 from comic.render import (
     build_panel_specs,
@@ -100,6 +103,34 @@ def status(
 
 
 @app.command()
+def plan(
+    name: str = typer.Argument(..., help="Project name."),
+    page: int = typer.Option(None, "--page", "-p", min=1, help="Page number."),
+    force: bool = typer.Option(False, "--force", help="Replace an existing page plan."),
+    config: Path = typer.Option(
+        Path("config.toml"),
+        "--config",
+        "-c",
+        help="Configuration file.",
+    ),
+) -> None:
+    """Plan one page through the configured LLM server."""
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    settings = _load(config)
+    try:
+        output = plan_project(settings, name, page=page, force=force)
+    except (
+        FileNotFoundError,
+        FileExistsError,
+        ValueError,
+        RuntimeError,
+        httpx.HTTPError,
+    ) as error:
+        raise typer.BadParameter(str(error)) from error
+    typer.echo(f"Planned page: {output}")
+
+
+@app.command()
 def render(
     name: str = typer.Argument(..., help="Project name."),
     page: int = typer.Option(None, "--page", "-p", min=1, help="Page number."),
@@ -182,6 +213,40 @@ def compose(
     except (FileNotFoundError, ValueError) as error:
         raise typer.BadParameter(str(error)) from error
     typer.echo(f"Composed page: {output}")
+
+
+@app.command()
+def build(
+    name: str = typer.Argument(..., help="Project name."),
+    page: int = typer.Option(None, "--page", "-p", min=1, help="Build one page."),
+    pages: int = typer.Option(None, "--pages", min=1, help="Build the next N pages."),
+    force: bool = typer.Option(
+        False,
+        "--force",
+        help="Re-render panels; existing plans are kept.",
+    ),
+    config: Path = typer.Option(
+        Path("config.toml"),
+        "--config",
+        "-c",
+        help="Configuration file.",
+    ),
+) -> None:
+    """Plan missing pages, render panels, and compose selected pages."""
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    settings = _load(config)
+    try:
+        outputs = build_project(settings, name, page=page, pages=pages, force=force)
+    except (
+        FileNotFoundError,
+        FileExistsError,
+        ValueError,
+        RuntimeError,
+        httpx.HTTPError,
+    ) as error:
+        raise typer.BadParameter(str(error)) from error
+    for output in outputs:
+        typer.echo(f"Built page: {output}")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from comic.cli import app
@@ -73,3 +74,39 @@ def test_compose_command_rejects_invalid_page(tmp_path: Path) -> None:
     )
 
     assert result.exit_code != 0
+
+
+def test_plan_command_calls_planner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_path, _ = _write_cli_project(tmp_path)
+    expected = tmp_path / "demo" / "pages" / "02" / "plan.json"
+
+    def fake_plan(
+        settings: object,
+        name: str,
+        *,
+        page: int | None = None,
+        force: bool = False,
+    ) -> Path:
+        assert name == "demo"
+        assert page == 2
+        assert force is True
+        return expected
+
+    monkeypatch.setattr("comic.cli.plan_project", fake_plan)
+    result = CliRunner().invoke(
+        app,
+        [
+            "plan",
+            "demo",
+            "--page",
+            "2",
+            "--force",
+            "--config",
+            str(config_path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert f"Planned page: {expected}" in result.output

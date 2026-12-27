@@ -2,6 +2,7 @@
 
 import tomllib
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -17,15 +18,27 @@ class PathsSettings(_ConfigModel):
 
 
 class LlamaSettings(_ConfigModel):
-    """Settings for the llama.cpp server."""
+    """Settings for an OpenAI-compatible LLM server."""
 
     server_binary: str
     model_path: str
+    model_name: str = ""
+    server_type: Literal["llama", "strata"] = "llama"
+    server_cwd: str = ""
     port: int = Field(ge=1, le=65535)
     ctx_size: int = Field(gt=0)
     n_gpu_layers: int
     n_cpu_moe: int = Field(ge=0)
     extra_args: list[str] = Field(default_factory=list)
+
+
+class PlannerSettings(_ConfigModel):
+    """Request settings for the planning phase."""
+
+    # Empty omits reasoning_effort, allowing the server default to apply.
+    reasoning_effort: str = ""
+    temperature: float = Field(default=0.7, ge=0, le=2)
+    max_tokens: int = Field(default=4096, gt=0)
 
 
 class NodeMapping(_ConfigModel):
@@ -72,6 +85,7 @@ class Settings(_ConfigModel):
 
     paths: PathsSettings
     llama: LlamaSettings
+    planner: PlannerSettings = Field(default_factory=PlannerSettings)
     comfy: ComfySettings
     defaults: DefaultsSettings
 

@@ -284,11 +284,13 @@ def render_project(
     panel: str | None = None,
     seed: int | None = None,
     force: bool = False,
+    page_numbers: list[int] | None = None,
 ) -> list[tuple[str, bool]]:
-    """Render the requested panels of a project, starting ComfyUI as needed.
+    """Render requested panels, starting ComfyUI only when work is pending.
 
-    Returns one (panel_id, rendered) pair per panel; rendered is False when
-    the panel was skipped because it is already up to date.
+    Returns one (panel_id, rendered) pair per panel in plan order; rendered is
+    False when the panel was skipped because it is already up to date.
+    ``page_numbers`` selects an explicit list of pages for build orchestration.
     """
     project_root = project_dir(settings.paths.projects_root, name)
     if not project_root.is_dir():
@@ -297,27 +299,28 @@ def render_project(
         (project_root / "project.json").read_text(encoding="utf-8")
     )
     characters = load_characters(project_root)
-    workflow_path = Path(settings.comfy.workflow)
-    if not workflow_path.is_file():
-        raise FileNotFoundError(f"workflow file not found: {workflow_path}")
-    workflow = load_workflow(workflow_path)
 
-    page_roots = selected_page_roots(project_root, page)
+    if page is not None and page_numbers is not None:
+        raise ValueError("page and page_numbers are mutually exclusive")
+    if page_numbers is not None:
+        if not page_numbers:
+            raise ValueError("page_numbers must not be empty")
+        page_roots = [page_dir(project_root, number) for number in page_numbers]
+        for page_root in page_roots:
+            if not (page_root / "plan.json").is_file():
+                raise FileNotFoundError(f"page {page_root.name} has no plan.json")
+    else:
+        page_roots = selected_page_roots(project_root, page)
     if not page_roots:
         raise FileNotFoundError("no planned pages; run the plan phase first")
 
-    results: list[tuple[str, bool]] = []
-    log_file = logs_dir(project_root) / "comfy.log"
-    with (
-        comfy_server(settings.comfy, log_file=log_file) as base_url,
-        httpx.Client(base_url=base_url, timeout=60.0) as http_client,
-    ):
-        client = ComfyClient(http_client)
-        for page_root in page_roots:
-            page_plan = Page.model_validate_json(
-                (page_root / "plan.json").read_text(encoding="utf-8")
-            )
-            specs = build_panel_specs(
+    specs: list[PanelSpec] = []
+    for page_root in page_roots:
+        page_plan = Page.model_validate_json(
+            (page_root / "plan.json").read_text(encoding="utf-8")
+        )
+        specs.extend(
+            build_panel_specs(
                 project,
                 page_plan,
                 characters,
@@ -327,16 +330,33 @@ def render_project(
                 seed_override=seed,
                 panel_filter=panel,
             )
-            for spec in specs:
-                if not force and is_up_to_date(spec):
-                    results.append((spec.panel_id, False))
-                    continue
-                render_panel(
-                    client,
-                    workflow,
-                    settings.comfy.nodes,
-                    spec,
-                    workflow_name=workflow_path.name,
-                )
-                results.append((spec.panel_id, True))
-    return results
+        )
+
+    rendered = [False] * len(specs)
+    pending = [
+        index for index, spec in enumerate(specs) if force or not is_up_to_date(spec)
+    ]
+    if not pending:
+        return [(spec.panel_id, False) for spec in specs]
+
+    workflow_path = Path(settings.comfy.workflow)
+    if not workflow_path.is_file():
+        raise FileNotFoundError(f"workflow file not found: {workflow_path}")
+    workflow = load_workflow(workflow_path)
+    log_file = logs_dir(project_root) / "comfy.log"
+    with (
+        comfy_server(settings.comfy, log_file=log_file) as base_url,
+        httpx.Client(base_url=base_url, timeout=60.0) as http_client,
+    ):
+        client = ComfyClient(http_client)
+        for index in pending:
+            spec = specs[index]
+            render_panel(
+                client,
+                workflow,
+                settings.comfy.nodes,
+                spec,
+                workflow_name=workflow_path.name,
+            )
+            rendered[index] = True
+    return [(spec.panel_id, rendered[index]) for index, spec in enumerate(specs)]

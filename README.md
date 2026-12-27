@@ -1,0 +1,42 @@
+# Comic Generator
+
+A local, offline comic page generator. M0 provides the data models,
+configuration loading, layout geometry, and project path helpers. M1 adds
+Pillow-based page composition with placeholder panels and dialog.
+
+## Development
+
+Python 3.11 or newer and `uv` are required.
+
+```bash
+uv sync
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
+```
+
+## Configuration
+
+Copy `config.example.toml` to `config.toml` and adjust the local paths and
+server settings. Set `paths.projects_root` to the directory containing your
+projects. The local configuration and `projects/` directory are ignored by
+Git.
+
+## Compose a page
+
+Create `project.json` and `pages/NN/plan.json` using the Pydantic models, then
+run:
+
+```bash
+uv run comic compose <name> [--page N]
+```
+
+Existing `pages/NN/panels/<id>.png` files are used when present. Missing panel
+images are replaced by text-free placeholders. The composed page is written to
+`pages/NN/page.png`.
+
+## Project layout
+
+The `src/comic/` package contains the application code. The JSON files under
+`projects/<name>/` are the interface between the planning, rendering, and
+composition phases.

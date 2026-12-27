@@ -1,0 +1,24 @@
+# Copy this file to config.toml and adjust it for the local machine.
+
+[paths]
+projects_root = "projects"
+
+[llama]
+server_binary = "llama-server"
+model_path = ""
+port = 8080
+ctx_size = 8192
+n_gpu_layers = -1
+n_cpu_moe = 0
+extra_args = []
+
+[comfy]
+dir = ""
+port = 8188
+extra_args = []
+workflow = "workflows/qwen_image_t2i.json"
+
+[defaults]
+page_width = 1800
+page_height = 2700
+font_path = ""

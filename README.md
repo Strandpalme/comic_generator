@@ -4,6 +4,9 @@ A local, offline comic page generator. M0 provides the data models,
 configuration loading, layout geometry, and project path helpers. M1 adds
 Pillow-based page composition with placeholder panels and dialog.
 
+Installation of the external components (CUDA, llama.cpp, ComfyUI, models)
+is documented in German: [docs/INSTALLATION.md](docs/INSTALLATION.md).
+
 ## Development
 
 Python 3.11 or newer and `uv` are required.

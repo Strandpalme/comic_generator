@@ -56,4 +56,6 @@ are composed. Useful over SSH/tmux while long renders run.
 
 The `src/comic/` package contains the application code. The JSON files under
 `projects/<name>/` are the interface between the planning, rendering, and
-composition phases.
+composition phases. `prompts.py` assembles the final image prompt by code:
+style prefix + verbatim character descriptions + scene + shot + mood, plus a
+text-avoidance negative prompt (generated images never contain text).

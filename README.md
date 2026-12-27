@@ -24,8 +24,16 @@ Git.
 
 ## Compose a page
 
-Create `project.json` and `pages/NN/plan.json` using the Pydantic models, then
-run:
+Create a project with:
+
+```bash
+uv run comic init <name> [--title T] [--language de] [--style S]
+```
+
+This writes `projects/<name>/project.json`, `characters.json`, and the
+`pages/` and `logs/` folders. Page size defaults come from `config.toml`.
+
+Then create `pages/NN/plan.json` using the Pydantic models, and run:
 
 ```bash
 uv run comic compose <name> [--page N]

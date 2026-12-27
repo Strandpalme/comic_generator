@@ -5,7 +5,8 @@ from pathlib import Path
 import typer
 
 from comic.compose import compose_project_page
-from comic.config import load_settings
+from comic.config import Settings, load_settings
+from comic.init import init_project
 
 app = typer.Typer(help="Generate and compose comic pages.")
 
@@ -13,6 +14,43 @@ app = typer.Typer(help="Generate and compose comic pages.")
 @app.callback()
 def main() -> None:
     """Generate and compose comic pages."""
+
+
+def _load(config: Path) -> Settings:
+    try:
+        return load_settings(config)
+    except FileNotFoundError as error:
+        raise typer.BadParameter(f"configuration file not found: {config}") from error
+
+
+@app.command()
+def init(
+    name: str = typer.Argument(..., help="Project name."),
+    title: str = typer.Option("", "--title", "-t", help="Project title."),
+    language: str = typer.Option("en", "--language", "-l", help="Dialog language."),
+    style: str = typer.Option("", "--style", "-s", help="Style prefix for prompts."),
+    config: Path = typer.Option(
+        Path("config.toml"),
+        "--config",
+        "-c",
+        help="Configuration file.",
+    ),
+) -> None:
+    """Create a new project directory with starter files."""
+    settings = _load(config)
+    try:
+        root = init_project(
+            projects_root=settings.paths.projects_root,
+            name=name,
+            title=title or name,
+            language=language,
+            style=style,
+            page_width=settings.defaults.page_width,
+            page_height=settings.defaults.page_height,
+        )
+    except (FileExistsError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from error
+    typer.echo(f"Created project: {root}")
 
 
 @app.command()
@@ -27,8 +65,8 @@ def compose(
     ),
 ) -> None:
     """Compose one page from its JSON plan and panel images."""
+    settings = _load(config)
     try:
-        settings = load_settings(config)
         output = compose_project_page(
             projects_root=settings.paths.projects_root,
             name=name,

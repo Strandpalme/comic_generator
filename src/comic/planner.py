@@ -76,6 +76,13 @@ class PageDetails(_PlannerModel):
     panels: list[PanelDetails] = Field(min_length=1)
 
 
+class StoryBeat(_PlannerModel):
+    """LLM output for planning step 1a."""
+
+    page: int = Field(ge=1)
+    text: str = Field(min_length=1)
+
+
 @dataclass(frozen=True)
 class LLMResult:
     """Raw API response and its extracted message content."""
@@ -180,22 +187,64 @@ def load_story(project_root: str | Path, project: Project) -> str:
     return f"Title: {project.title}\nStyle: {style}"
 
 
+def beat_path(project_root: str | Path, page_number: int) -> Path:
+    """Return the separate story-beat JSON path for one page."""
+    return page_dir(Path(project_root), page_number) / "beat.json"
+
+
+def read_beat(project_root: str | Path, page_number: int) -> StoryBeat:
+    """Read and validate one page's story beat."""
+    beat = StoryBeat.model_validate_json(
+        beat_path(project_root, page_number).read_text(encoding="utf-8")
+    )
+    validate_beat(beat, page_number=page_number)
+    return beat
+
+
+def write_beat(project_root: str | Path, beat: StoryBeat) -> Path:
+    """Write one validated story beat without changing the page plan."""
+    validate_beat(beat, page_number=beat.page)
+    path = beat_path(Path(project_root), beat.page)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(beat.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def validate_beat(beat: StoryBeat, *, page_number: int) -> None:
+    """Ensure a beat belongs to the requested page."""
+    if beat.page != page_number:
+        raise ValueError(
+            f"beat page {beat.page} does not match requested {page_number}"
+        )
+
+
 def previous_page_summaries(project_root: str | Path, page_number: int) -> list[str]:
-    """Return short beat summaries for earlier planned pages."""
+    """Return short beat summaries for earlier planned pages or beats."""
     pages_root = Path(project_root) / "pages"
     if not pages_root.is_dir():
         return []
+    page_roots = [
+        path for path in pages_root.iterdir() if path.is_dir() and path.name.isdigit()
+    ]
     summaries: list[str] = []
-    for path in sorted(pages_root.iterdir()):
-        if not path.is_dir() or not path.name.isdigit():
+    for page_root in sorted(page_roots, key=lambda path: int(path.name)):
+        earlier_page = int(page_root.name)
+        if earlier_page >= page_number:
             continue
-        if int(path.name) >= page_number:
-            continue
-        plan_path = path / "plan.json"
-        if not plan_path.is_file():
-            continue
-        previous = Page.model_validate_json(plan_path.read_text(encoding="utf-8"))
-        summaries.append(f"Page {previous.page}: {previous.beat or 'planned'}")
+        beat_file = beat_path(project_root, earlier_page)
+        beat: StoryBeat | None = None
+        if beat_file.is_file():
+            try:
+                beat = read_beat(project_root, earlier_page)
+            except (ValidationError, ValueError, OSError):
+                beat = None
+        plan_path = page_root / "plan.json"
+        if plan_path.is_file():
+            previous = Page.model_validate_json(plan_path.read_text(encoding="utf-8"))
+            beat_text = previous.beat or (beat.text if beat is not None else "")
+            summaries.append(f"Page {previous.page}: {beat_text or 'planned'}")
+        elif beat is not None:
+            summaries.append(f"Page {beat.page}: {beat.text}")
     return summaries
 
 
@@ -229,12 +278,35 @@ def _context_text(
     )
 
 
+def build_beat_prompt(
+    project: Project,
+    story: str,
+    characters: Mapping[str, Character],
+    previous_summaries: list[str],
+    page_number: int,
+) -> list[dict[str, str]]:
+    """Build messages for planning step 1a."""
+    system = (
+        "You are writing one story beat for a comic book page. Return only "
+        "JSON matching the supplied schema. Keep the beat concise and consistent "
+        "with the synopsis, characters, and earlier beats. Do not choose layouts, "
+        "panels, pixel coordinates, or a final image prompt."
+    )
+    user = (
+        f"Page number: {page_number}\n\n"
+        f"{_context_text(project, story, characters, previous_summaries)}\n\n"
+        "Write the story beat for this page."
+    )
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
 def build_skeleton_prompt(
     project: Project,
     story: str,
     characters: Mapping[str, Character],
     previous_summaries: list[str],
     page_number: int,
+    beat: str | None = None,
 ) -> list[dict[str, str]]:
     """Build messages for planning step 1b."""
     system = (
@@ -243,10 +315,12 @@ def build_skeleton_prompt(
         "use every layout slot exactly once. Use unique panel IDs such as p01, "
         "p02. Never choose pixel coordinates or a final image prompt."
     )
+    beat_text = f"Page beat:\n{beat}\n\n" if beat else ""
     user = (
         f"Page number: {page_number}\n\n"
         f"Available layouts:\n{_layout_text()}\n\n"
         f"{_context_text(project, story, characters, previous_summaries)}\n\n"
+        f"{beat_text}"
         "Create the page skeleton for this page. The next step will add "
         "scene, shot, mood, character, and dialog details."
     )
@@ -415,12 +489,79 @@ def _request_validated(
     )
 
 
+def _generate_beat(
+    client: LlamaClient,
+    project_root: Path,
+    project: Project,
+    story: str,
+    characters: Mapping[str, Character],
+    previous: list[str],
+    page_number: int,
+    log_dir: Path,
+) -> StoryBeat:
+    """Request, validate, and save one story beat through an active client."""
+    beat = _request_validated(
+        client,
+        model_cls=StoryBeat,
+        schema_name="story_beat",
+        messages=build_beat_prompt(project, story, characters, previous, page_number),
+        stage="beat",
+        log_dir=log_dir,
+        page_number=page_number,
+        validate=lambda value: validate_beat(value, page_number=page_number),
+    )
+    write_beat(project_root, beat)
+    return beat
+
+
+def plan_beat(
+    settings: Settings,
+    name: str,
+    *,
+    page: int | None = None,
+    force: bool = False,
+) -> Path:
+    """Generate one story beat without creating a page plan."""
+    project_root = project_dir(settings.paths.projects_root, name)
+    if not project_root.is_dir():
+        raise FileNotFoundError(f"project not found: {project_root}")
+    project = Project.model_validate_json(
+        (project_root / "project.json").read_text(encoding="utf-8")
+    )
+    characters = load_characters(project_root)
+    page_number = page if page is not None else next_page_number(project_root)
+    path = beat_path(project_root, page_number)
+    if path.exists() and not force:
+        return path
+    story = load_story(project_root, project)
+    previous = previous_page_summaries(project_root, page_number)
+    log_dir = logs_dir(project_root)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    with (
+        llm_server(settings.llama, log_file=log_dir / "llm.log") as base_url,
+        httpx.Client(base_url=base_url, timeout=DEFAULT_REQUEST_TIMEOUT) as http_client,
+    ):
+        client = LlamaClient(http_client, settings.llama, settings.planner)
+        _generate_beat(
+            client,
+            project_root,
+            project,
+            story,
+            characters,
+            previous,
+            page_number,
+            log_dir,
+        )
+    return path
+
+
 def plan_project(
     settings: Settings,
     name: str,
     *,
     page: int | None = None,
     force: bool = False,
+    from_beats: bool = False,
 ) -> Path:
     """Plan one page and write its plan.json, starting the LLM server."""
     project_root = project_dir(settings.paths.projects_root, name)
@@ -440,15 +581,34 @@ def plan_project(
     previous = previous_page_summaries(project_root, page_number)
     log_dir = logs_dir(project_root)
     log_dir.mkdir(parents=True, exist_ok=True)
-    skeleton_messages = build_skeleton_prompt(
-        project, story, characters, previous, page_number
-    )
+    beat: StoryBeat | None = None
+    if from_beats and beat_path(project_root, page_number).is_file():
+        beat = read_beat(project_root, page_number)
 
     with (
         llm_server(settings.llama, log_file=log_dir / "llm.log") as base_url,
         httpx.Client(base_url=base_url, timeout=DEFAULT_REQUEST_TIMEOUT) as http_client,
     ):
         client = LlamaClient(http_client, settings.llama, settings.planner)
+        if from_beats and beat is None:
+            beat = _generate_beat(
+                client,
+                project_root,
+                project,
+                story,
+                characters,
+                previous,
+                page_number,
+                log_dir,
+            )
+        skeleton_messages = build_skeleton_prompt(
+            project,
+            story,
+            characters,
+            previous,
+            page_number,
+            beat=beat.text if beat is not None else None,
+        )
         skeleton = _request_validated(
             client,
             model_cls=PageSkeleton,
@@ -459,6 +619,8 @@ def plan_project(
             page_number=page_number,
             validate=lambda value: validate_skeleton(value, page_number=page_number),
         )
+        if beat is not None:
+            skeleton.beat = beat.text
         details_messages = build_details_prompt(
             project, story, characters, previous, skeleton
         )

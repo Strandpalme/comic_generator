@@ -18,6 +18,9 @@ def test_load_example_config() -> None:
     assert settings.comfy.nodes.seed.input == "seed"
     assert settings.defaults.page_width == 1800
     assert settings.defaults.page_height == 2700
+    assert settings.web.host == "127.0.0.1"
+    assert settings.web.port == 8000
+    assert settings.web.token == ""
 
 
 def test_extra_args_have_an_empty_default(tmp_path: Path) -> None:

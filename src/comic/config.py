@@ -54,9 +54,12 @@ class ComfyNodes(_ConfigModel):
     positive_prompt: NodeMapping
     negative_prompt: NodeMapping | None = None
     seed: NodeMapping
-    width: NodeMapping
-    height: NodeMapping
+    width: NodeMapping | None = None
+    height: NodeMapping | None = None
     filename_prefix: NodeMapping
+    reference_source: NodeMapping | None = None
+    reference_images: NodeMapping | None = None
+    reference_resolution: NodeMapping | None = None
 
 
 class ComfySettings(_ConfigModel):
@@ -68,6 +71,10 @@ class ComfySettings(_ConfigModel):
     extra_args: list[str] = Field(default_factory=list)
     workflow: str
     nodes: ComfyNodes
+    reference_workflow: str = ""
+    # Maximum reference-image encoding size; multiples of 32 keep ComfyUI happy.
+    reference_resolution_max: int = Field(default=512, gt=0, multiple_of=32)
+    reference_nodes: ComfyNodes | None = None
 
 
 class DefaultsSettings(_ConfigModel):
@@ -80,6 +87,14 @@ class DefaultsSettings(_ConfigModel):
     render_multiple: int = Field(default=16, gt=0)
 
 
+class WebSettings(_ConfigModel):
+    """Local web arrangement editor settings."""
+
+    host: str = "127.0.0.1"
+    port: int = Field(default=8000, ge=1, le=65535)
+    token: str = ""
+
+
 class Settings(_ConfigModel):
     """Validated application configuration."""
 
@@ -88,6 +103,7 @@ class Settings(_ConfigModel):
     planner: PlannerSettings = Field(default_factory=PlannerSettings)
     comfy: ComfySettings
     defaults: DefaultsSettings
+    web: WebSettings = Field(default_factory=WebSettings)
 
 
 def load_settings(path: str | Path | None = None) -> Settings:

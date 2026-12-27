@@ -5,7 +5,12 @@ from typing import Any
 import pytest
 
 from comic.config import ComfyNodes, NodeMapping
-from comic.workflow import WorkflowValues, apply_workflow, load_workflow
+from comic.workflow import (
+    WorkflowValues,
+    apply_workflow,
+    load_workflow,
+    workflow_digest,
+)
 
 WORKFLOW: dict[str, Any] = {
     "4": {
@@ -115,6 +120,16 @@ def test_load_workflow(tmp_path: Path) -> None:
     path.write_text(json.dumps(WORKFLOW), encoding="utf-8")
 
     assert load_workflow(path) == WORKFLOW
+
+
+def test_workflow_digest_tracks_content_not_key_order() -> None:
+    first = {"3": {"inputs": {"seed": 1}}, "6": {"inputs": {"text": "a"}}}
+    reordered = {"6": {"inputs": {"text": "a"}}, "3": {"inputs": {"seed": 1}}}
+
+    assert workflow_digest(first) == workflow_digest(reordered)
+    assert workflow_digest(first) != workflow_digest(
+        {"3": {"inputs": {"seed": 2}}, "6": {"inputs": {"text": "a"}}}
+    )
 
 
 def test_bundled_qwen_workflow_supports_config_mapping() -> None:

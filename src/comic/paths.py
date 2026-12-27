@@ -39,6 +39,27 @@ def panel_image_path(page_root: str | Path, panel_id: str) -> Path:
     return panels_dir(page_root) / f"{panel_id}.png"
 
 
+def references_dir(project_root: str | Path) -> Path:
+    """Return the project-local character-reference directory."""
+    return Path(project_root) / "references"
+
+
+def reference_image_path(project_root: str | Path, character_id: str) -> Path:
+    """Return a safe character-sheet PNG path inside the project."""
+    if not _is_safe_name(character_id):
+        raise ValueError("character id must be a single file name")
+    return references_dir(project_root) / f"{character_id}.png"
+
+
 def logs_dir(project_root: str | Path) -> Path:
     """Return the log directory for a project."""
     return Path(project_root) / "logs"
+
+
+def ensure_path_within(project_root: str | Path, path: str | Path) -> Path:
+    """Resolve ``path`` and reject symlinks or parents outside the project."""
+    root = Path(project_root).resolve()
+    resolved = Path(path).resolve()
+    if not resolved.is_relative_to(root):
+        raise ValueError(f"path escapes project folder: {path}")
+    return resolved

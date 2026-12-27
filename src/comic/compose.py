@@ -1,13 +1,20 @@
 """Compose comic pages with Pillow."""
 
 from collections.abc import Mapping
+from io import BytesIO
 from math import ceil
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from comic.file_utils import atomic_write_bytes
 from comic.layouts import Rect, get_layout, get_slot_rect
-from comic.paths import page_dir, panel_image_path, project_dir
+from comic.paths import (
+    ensure_path_within,
+    page_dir,
+    panel_image_path,
+    project_dir,
+)
 from comic.schema import Bubble, BubbleType, Page, Project
 
 PixelBox = tuple[int, int, int, int]
@@ -161,12 +168,12 @@ def _anchor_position(
     raise ValueError(f"Unsupported bubble anchor: {anchor!r}")
 
 
-def _draw_tail(
-    draw: ImageDraw.ImageDraw,
+def tail_target(
     panel_box: PixelBox,
     bubble_box: PixelBox,
     bubble: Bubble,
-) -> None:
+) -> tuple[int, int]:
+    """Return a clamped tail target in panel pixel coordinates."""
     panel_left, panel_top, panel_right, panel_bottom = panel_box
     bubble_left, bubble_top, bubble_right, bubble_bottom = bubble_box
     if bubble.tail_x is not None and bubble.tail_y is not None:
@@ -183,6 +190,17 @@ def _draw_tail(
         target_y = bubble_top - distance if is_bottom else bubble_bottom + distance
     target_x = min(max(target_x, panel_left), panel_right - 1)
     target_y = min(max(target_y, panel_top), panel_bottom - 1)
+    return target_x, target_y
+
+
+def _draw_tail(
+    draw: ImageDraw.ImageDraw,
+    panel_box: PixelBox,
+    bubble_box: PixelBox,
+    bubble: Bubble,
+) -> None:
+    bubble_left, bubble_top, bubble_right, bubble_bottom = bubble_box
+    target_x, target_y = tail_target(panel_box, bubble_box, bubble)
     base_x = (bubble_left + bubble_right) // 2
     base_y = bubble_bottom if target_y >= bubble_bottom else bubble_top
     half_width = max(2, (bubble_right - bubble_left) // 10)
@@ -314,11 +332,15 @@ def compose_project_page(
     images: dict[str, Image.Image] = {}
     for panel in page.panels:
         image_path = panel_image_path(page_root, panel.id)
+        ensure_path_within(project_root, image_path)
         if not image_path.exists():
             continue
         with Image.open(image_path) as image:
             images[panel.id] = image.convert("RGB")
     canvas = compose_page(project, page, images, font_path=font_path)
     output_path = page_root / "page.png"
-    canvas.save(output_path)
+    ensure_path_within(project_root, output_path)
+    buffer = BytesIO()
+    canvas.save(buffer, format="PNG")
+    atomic_write_bytes(output_path, buffer.getvalue())
     return output_path

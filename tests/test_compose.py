@@ -8,6 +8,7 @@ from comic.compose import (
     compose_project_page,
     cover_crop,
     rect_to_pixels,
+    tail_target,
     wrap_text,
 )
 from comic.layouts import Rect
@@ -157,3 +158,21 @@ def test_compose_project_page_writes_png(tmp_path: Path) -> None:
     assert output.is_file()
     with Image.open(output) as image:
         assert image.size == (400, 600)
+
+
+def test_tail_target_uses_relative_coordinates_and_clamps() -> None:
+    bubble = Bubble(
+        type=BubbleType.SPEECH,
+        speaker="mira",
+        text="Hello",
+        tail_x=0.5,
+        tail_y=0.25,
+    )
+    panel = (0, 0, 100, 200)
+    bubble_box = (10, 20, 50, 60)
+
+    assert tail_target(panel, bubble_box, bubble) == (50, 50)
+
+    bubble.tail_x = 1.0
+    bubble.tail_y = 1.0
+    assert tail_target(panel, bubble_box, bubble) == (99, 199)

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Comic arrangement editor</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1 id="project-title">Comic arrangement editor</h1>
+      <span id="connection-status">Loading…</span>
+    </header>
+
+    <section class="toolbar" aria-label="Page tools">
+      <label>
+        Page
+        <select id="page-select"></select>
+      </label>
+      <label>
+        Layout
+        <select id="layout-select"></select>
+      </label>
+      <button id="compose-button" type="button">Compose preview</button>
+      <button id="save-button" type="button">Save JSON</button>
+    </section>
+
+    <main>
+      <section class="workspace">
+        <div class="section-heading">
+          <h2>Arrangement</h2>
+          <span id="dirty-indicator"></span>
+        </div>
+        <svg
+          id="page-svg"
+          role="img"
+          aria-label="Comic page arrangement"
+        ></svg>
+        <p class="help">Drag a speech bubble or caption inside its panel. Select a panel to edit it.</p>
+      </section>
+
+      <section class="composed-panel">
+        <h2>Composed page</h2>
+        <img id="composed-image" alt="Composed comic page" hidden />
+        <p id="no-composed">No composed preview yet. Use “Compose preview”.</p>
+      </section>
+
+      <aside class="inspector">
+        <h2>Inspector</h2>
+        <label>
+          Panel
+          <select id="panel-select"></select>
+        </label>
+
+        <div id="panel-fields">
+          <label>
+            Scene (English)
+            <textarea id="panel-scene" rows="3"></textarea>
+          </label>
+          <label>
+            Shot
+            <input id="panel-shot" type="text" />
+          </label>
+          <label>
+            Mood
+            <input id="panel-mood" type="text" />
+          </label>
+          <label>
+            Seed
+            <input id="panel-seed" type="number" min="0" step="1" />
+          </label>
+          <div class="button-row">
+            <button id="reroll-button" type="button">New seed</button>
+            <button id="render-button" type="button">Render panel</button>
+          </div>
+          <p class="help">Render saves the JSON first, starts ComfyUI through the CLI render function, and stops it afterwards.</p>
+          <label>
+            Swap with slot of
+            <select id="swap-select"></select>
+          </label>
+          <button id="swap-button" type="button">Swap panels</button>
+          <h3>Generated prompt</h3>
+          <pre id="prompt-preview"></pre>
+        </div>
+
+        <h3>Bubbles</h3>
+        <div id="bubble-list"></div>
+        <button id="add-bubble-button" type="button">Add bubble</button>
+      </aside>
+    </main>
+
+    <footer id="message" role="status"></footer>
+    <script src="/static/app.js"></script>
+  </body>
+</html>

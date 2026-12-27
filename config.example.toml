@@ -31,6 +31,11 @@ port = 8188
 python = ""
 extra_args = []
 workflow = "workflows/qwen_image_t2i.json"
+# Optional M5 reference-edit workflow; empty keeps text-to-image rendering.
+reference_workflow = ""
+# Maximum reference-image encoding size (multiples of 32; 512 is conservative
+# for an 8 GB VRAM card). Panel latent dimensions are set separately.
+reference_resolution_max = 512
 
 # Node mapping into the API-format workflow JSON. Locate the node IDs by
 # node class and title in your exported workflow and adjust them here.
@@ -43,6 +48,20 @@ width = { node = "5", input = "width" }
 height = { node = "5", input = "height" }
 filename_prefix = { node = "9", input = "filename_prefix" }
 
+# Optional M5 reference-node mapping. Uncomment and adjust together with
+# reference_workflow. Width/height configure the explicit panel latent node;
+# reference_resolution only controls the reference-image encoding size.
+# [comfy.reference_nodes]
+# positive_prompt = { node = "6", input = "prompt" }
+# negative_prompt = { node = "6", input = "negative_prompt" }
+# seed = { node = "3", input = "seed" }
+# width = { node = "5", input = "width" }
+# height = { node = "5", input = "height" }
+# filename_prefix = { node = "9", input = "filename_prefix" }
+# reference_source = { node = "10", input = "image" }
+# reference_images = { node = "6", input = "images" }
+# reference_resolution = { node = "6", input = "resolution" }
+
 [defaults]
 page_width = 1800
 page_height = 2700
@@ -51,3 +70,10 @@ font_path = ""
 # Panel render resolution: area limit and rounding (multiples of 16 pixels).
 render_max_pixels = 1000000
 render_multiple = 16
+
+[web]
+# Local arrangement editor. Keep the default loopback host for SSH tunnels.
+host = "127.0.0.1"
+port = 8000
+# Optional token. A token is required when host is not a loopback address.
+token = ""

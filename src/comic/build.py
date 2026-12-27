@@ -55,6 +55,7 @@ def build_project(
     page: int | None = None,
     pages: int | None = None,
     force: bool = False,
+    from_beats: bool = False,
 ) -> list[Path]:
     """Plan missing pages, render selected panels, and compose each page.
 
@@ -70,7 +71,10 @@ def build_project(
     for number in page_numbers:
         page_root = page_dir(project_root, number)
         if not (page_root / "plan.json").is_file():
-            plan_project(settings, name, page=number)
+            if from_beats:
+                plan_project(settings, name, page=number, from_beats=True)
+            else:
+                plan_project(settings, name, page=number)
 
     # render_project starts and stops ComfyUI once for all selected pages. It
     # returns without starting a server when every panel is already current.

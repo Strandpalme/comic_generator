@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from comic.paths import (
+    ensure_path_within,
     logs_dir,
     page_dir,
     panel_image_path,
@@ -38,3 +39,15 @@ def test_panel_id_rejects_paths(panel_id: str) -> None:
 def test_page_number_must_be_positive(page: int) -> None:
     with pytest.raises(ValueError, match="positive"):
         page_dir(Path("project"), page)
+
+
+def test_project_path_rejects_symlink_escape(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    panels = project / "pages" / "01" / "panels"
+    panels.mkdir(parents=True)
+    outside = tmp_path / "outside.png"
+    outside.write_bytes(b"outside")
+    (panels / "p01.png").symlink_to(outside)
+
+    with pytest.raises(ValueError, match="escapes project"):
+        ensure_path_within(project, panels / "p01.png")

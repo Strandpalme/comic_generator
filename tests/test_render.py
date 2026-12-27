@@ -1,5 +1,6 @@
 import io
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -209,6 +210,21 @@ def test_up_to_date_false_on_seed_mismatch(tmp_path: Path) -> None:
     assert not is_up_to_date(changed)
 
 
+def test_up_to_date_checks_negative_prompt_and_workflow(tmp_path: Path) -> None:
+    spec = _spec(tmp_path)
+    spec.image_path.parent.mkdir(parents=True)
+    spec.image_path.write_bytes(_png_bytes())
+    write_meta(spec.meta_path, spec, workflow_name="wf.json")
+
+    assert not is_up_to_date(replace(spec, negative_prompt="different"))
+    assert not is_up_to_date(spec, workflow_name="other.json")
+
+    hashed = replace(spec, workflow_hash="workflow-a")
+    write_meta(spec.meta_path, hashed, workflow_name="wf.json")
+    assert is_up_to_date(hashed, workflow_name="wf.json")
+    assert not is_up_to_date(replace(hashed, workflow_hash="workflow-b"))
+
+
 def test_up_to_date_false_on_invalid_meta(tmp_path: Path) -> None:
     spec = _spec(tmp_path)
     spec.image_path.parent.mkdir(parents=True)
@@ -369,6 +385,19 @@ def test_selected_page_roots(tmp_path: Path) -> None:
 
     with pytest.raises(FileNotFoundError):
         selected_page_roots(tmp_path, 2)
+
+
+def test_selected_page_roots_use_numeric_order(tmp_path: Path) -> None:
+    for name in ("100", "2", "10", "not-a-page"):
+        page_root = tmp_path / "pages" / name
+        page_root.mkdir(parents=True)
+        (page_root / "plan.json").write_text("{}", encoding="utf-8")
+
+    assert [path.name for path in selected_page_roots(tmp_path, None)] == [
+        "2",
+        "10",
+        "100",
+    ]
 
 
 # --- CLI dry run -----------------------------------------------------------

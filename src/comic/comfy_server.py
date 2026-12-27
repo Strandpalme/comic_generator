@@ -34,6 +34,31 @@ def build_command(settings: ComfySettings) -> list[str]:
     return [python, "main.py", "--port", str(settings.port), *settings.extra_args]
 
 
+def with_input_directory(
+    settings: ComfySettings, directory: str | Path
+) -> ComfySettings:
+    """Return ComfyUI settings with a project-local input directory.
+
+    Any existing input-directory argument is replaced so reference images are
+    always read from the project rather than from an outside directory.
+    """
+    extra_args: list[str] = []
+    skip_value = False
+    for argument in settings.extra_args:
+        if skip_value:
+            skip_value = False
+            continue
+        if argument == "--input-directory":
+            skip_value = True
+            continue
+        if argument.startswith("--input-directory="):
+            continue
+        extra_args.append(argument)
+    absolute_directory = Path(directory).expanduser().resolve()
+    extra_args.extend(["--input-directory", str(absolute_directory)])
+    return settings.model_copy(update={"extra_args": extra_args})
+
+
 def start(
     settings: ComfySettings,
     *,

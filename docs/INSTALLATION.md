@@ -27,7 +27,13 @@ Completed installation and preparation steps:
   GGUF model;
 - ran short Turing render verification with a 2-step baseline, `float16` and
   `bfloat16` loader variants, and a 20-step baseline;
-- completed a 992×992, 50-step render with the production settings.
+- completed a 992×992, 50-step render with the production settings;
+- implemented M5 story beats, optional character-reference rendering, bubble
+  tails, and PDF export;
+- validated the reference-edit workflow with ComfyUI and completed a reduced-step
+  reference/edit/compose/PDF smoke test;
+- implemented the M6 local web arrangement editor with FastAPI, Uvicorn, and
+  a static SVG/HTML/JavaScript frontend.
 
 No system packages were changed. No LLM model was downloaded. The existing
 Strata Qwen4-35B-A3B installation was selected, added to the local
@@ -35,7 +41,10 @@ configuration, and verified with a short live server/API test. M3 includes
 LLM process management and a two-step planner, verified with fake-API tests
 and a real `comic plan` smoke test. M4 build orchestration is implemented and
 covered by non-GPU integration tests and a real reduced-step two-model smoke
-test. One real panel render smoke test was completed successfully.
+test. One real panel render smoke test was completed successfully. M5 adds
+optional story beats, character references, bubble tails, and PDF export; its
+reduced-step GPU smoke test and ComfyUI schema validation succeeded. M6 adds
+the local web arrangement editor; the CLI remains the primary interface.
 Short and production-settings Turing render results are documented below;
 repeated controlled quality, VRAM, and timing verification remain open.
 
@@ -74,7 +83,13 @@ repeated controlled quality, VRAM, and timing verification remain open.
 - [x] Run one real panel render smoke test.
 - [x] Run short Turing render verification (2-step baseline, fp16/bf16, and 20-step baseline).
 - [x] Run a 992×992/50-step render with the production settings.
+- [x] Implement and test M5 story beats, references, bubble tails, and PDF export.
+- [x] Validate the M5 edit workflow with ComfyUI.
+- [x] Run the reduced-step M5 reference/edit/compose/PDF smoke test.
+- [x] Render and visually check three ~1 MP/20-step Tilli reference/edit panels.
+- [x] Implement and test the M6 local web arrangement editor.
 - [ ] Repeat controlled 1 MP/50-step Turing verification (VRAM, quality, and timing).
+- [ ] Evaluate repeated 50-step production-resolution reference/edit quality and character consistency.
 - [ ] Investigate the ComfyUI `invalid value encountered in cast` warning and verify black/NaN behavior.
 
 ## 1. Existing driver, CUDA, and build tools
@@ -350,6 +365,20 @@ The local `config.toml` maps the values replaced by `render.py` as follows:
 | `height` | node `5`, input `height` |
 | `filename_prefix` | node `9`, input `filename_prefix` |
 
+The optional M5 edit workflow is
+`workflows/qwen_image_2_1_edit.json`. It uses ComfyUI's
+`TextEncodeQwenImage21` node: positive conditioning is output `0`, negative
+conditioning output `1`, and the latent output `2`. Node `10` is the
+`LoadImage` template for character references; additional references clone
+that node. The dynamic input keys are `images.image_1` through
+`images.image_16` (up to 16 references). An `EmptySD3LatentImage` node (`5`)
+provides the panel latent with configurable width and height, so a portrait
+reference cannot change the requested panel geometry. Configure it with
+`comfy.reference_workflow`, `comfy.reference_resolution_max` (default 512 for
+8 GB VRAM), and `[comfy.reference_nodes]`; the example mapping in
+`config.example.toml` matches this bundled workflow. The original T2I workflow
+is unchanged.
+
 The sampler starts with 50 steps, CFG 4, `euler`, and `simple`, based on the
 local Qwen blueprint. The smoke test completed all 50 steps successfully with
 `--lowvram`. Further quality and performance evaluation and repeated controlled
@@ -365,14 +394,18 @@ relative workflow paths are resolved from the current working directory.
 The project checks were run successfully:
 
 ```text
-134 passed
+166 passed, 1 warning in 4.23s
 All checks passed!
+47 files already formatted
 ```
 
-M3 and M4 add process-manager, planner, retry, cleanup, build-orchestration,
-and CLI tests. These use fake HTTP APIs and fake subprocesses; they do not
-load a model. The M4 integration test also writes a real composed `page.png`
-with fake panel images.
+The warning is a Starlette deprecation notice about `httpx` with
+`starlette.testclient`; it does not fail the suite. M3 and M4 add
+process-manager, planner, retry, cleanup, build-orchestration, and CLI tests.
+M5 adds beat, PDF, bubble-tail, reference-workflow, resume-metadata, and
+CLI-integration tests. These use fake HTTP APIs and fake subprocesses; they
+do not load a model. The M4 integration test also writes a real composed
+`page.png` with fake panel images.
 
 `git diff --check` also passed. A separate non-GPU script verified that:
 
@@ -498,7 +531,150 @@ A direct resume check confirmed that all three panels are up to date and that
 reduced step count and resolution verify orchestration and model handoff, not
 final image quality or production performance.
 
-## 9. Remaining verification points
+## 9. M5 quality features
+
+M5 implements the remaining quality milestone without changing the default
+text-to-image path:
+
+- **Story beats (1a):** `comic beats <name> [--page N] [--force]` writes
+  `pages/NN/beat.json`. `comic plan <name> --from-beats` and
+  `comic build <name> --from-beats` generate or reuse that beat before the
+  existing skeleton and details steps. Earlier plans and beats provide short
+  context for later pages.
+- **Character references (stage 2):** `comic references <name> [--force]`
+  generates character sheets with the normal T2I workflow and stores them in
+  `references/`. Set `comfy.reference_workflow` and
+  `[comfy.reference_nodes]` to opt into the bundled edit workflow for panels
+  with characters. The default remains `reference_workflow = ""`.
+- **Bubble tails:** composition accepts optional relative `tail_x` and
+  `tail_y` coordinates, with anchor-based fallback and panel-boundary clamping.
+- **PDF export:** `comic pdf <name> [--config config.toml]` writes
+  `projects/<name>/comic.pdf`. Every planned page must have a composed
+  `page.png`; incomplete projects are rejected instead of silently omitted.
+- **Safe resume and writes:** metadata includes the negative prompt, workflow
+  content hash, and reference-content hashes. Generated images and metadata
+  are written through same-directory temporary files and atomically renamed.
+
+The M5 code adds no Python dependency. The edit workflow was validated by
+ComfyUI itself with `VALID True`; the validation log is
+`projects/turing_render_verify/logs/m5-schema-validation.log`.
+
+### Reduced-step M5 smoke test
+
+The isolated `projects/m5_smoke/` project used separate 2-step workflows and a
+256×256 render limit. It did not modify the production configuration or the
+original 50-step workflow.
+
+1. `comic references m5_smoke` generated `references/mira.png` (256×256,
+   79,844 bytes) and `mira.meta.json`, using seed `2137962274` and
+   `workflow-t2i.json`. ComfyUI completed `2/2` steps in 26.01 seconds.
+2. `comic render m5_smoke --page 1 --force` started ComfyUI with the
+   project-local reference input directory and generated
+   `pages/01/panels/p01.png` (256×256, 93,100 bytes). ComfyUI completed `2/2`
+   steps in 31.14 seconds. The metadata records `workflow-edit.json`,
+   `reference_images = ["mira.png"]`, `reference_resolution = 256`, and seed
+   `42`.
+3. `comic compose m5_smoke --page 1` produced a valid 1024×1024 RGB
+   `pages/01/page.png` (466,114 bytes). The bubble tail was visually checked.
+4. `comic pdf m5_smoke` produced a valid 71,658-byte PDF with a `%PDF-1.4`
+   header.
+
+The two-step images are abstract and are **not** a character-consistency or
+final-quality assessment. ComfyUI was stopped after the tests.
+
+### Tilli real-render test
+
+The separate `projects/tilli_test/` project uses the supplied `Tilli.png` as a
+character reference. The original file is unchanged; a cropped copy without
+the bottom-right watermark is stored as `references/tilli.png` (600×850). The
+character description in `characters.json` identifies Tilli as a young male
+bard with dark brown skin, short black curly hair, a cheerful smile, an ornate
+burgundy-purple gold-trimmed tunic, brown trousers/boots, and a wooden lute.
+The three-panel `three_rows` plan uses seeds 4201, 4202, and 4203, English
+scenes, and German dialog/captions.
+
+An initial attempt with the old edit workflow and a 1440-pixel reference
+encoding ran into CUDA OOM before writing a panel. Inspection of ComfyUI's
+`TextEncodeQwenImage21` source showed that its returned latent follows the
+reference aspect ratio. The workflow was corrected with an explicit
+`EmptySD3LatentImage` node for panel width/height, and reference encoding was
+capped at 512 pixels. ComfyUI's own validation of the filled corrected workflow
+returned `VALID True` (`projects/tilli_test/logs/schema-validation.log`).
+A small 368×176 verification render then succeeded in 50.19 seconds.
+
+The final larger run used three real 1440×688 panels (990,720 pixels each),
+20 sampler steps, seed values above, and the same Tilli reference:
+
+| Panel | ComfyUI prompt time | Result |
+|---|---:|---|
+| `p01` | 374.81 s | valid PNG, visually checked |
+| `p02` | 381.13 s | valid PNG, visually checked |
+| `p03` | 383.16 s | valid PNG, visually checked |
+
+Tilli, the lute, clothing, and tavern setting were recognizable in all three
+images; no text was present in the generated panels. `comic compose` produced
+`pages/01/page.png` (1800×2700 RGB, 5,569,340 bytes) with the German captions
+and bubble tail, and `comic pdf` produced a valid one-page, 613,267-byte
+`comic.pdf`. A final dry run reported all three panels `up to date`.
+ComfyUI was stopped afterwards and the GPU returned to its desktop baseline.
+The earlier OOM remains in the appended `comfy.log`; the final successful run
+is recorded in `projects/tilli_test/logs/render-large.log`.
+
+These are 20-step, approximately 1 MP smoke tests, not a repeated 50-step
+production quality study. Repeated consistency, prompt-adherence, and
+full multi-page production-build evaluation remain open.
+
+## 10. Web arrangement editor (M6)
+
+M6 adds `src/comic/web/` with a FastAPI backend and a static SVG/HTML/
+JavaScript frontend. FastAPI and Uvicorn were added to `pyproject.toml` and
+`uv.lock` after explicit approval. The editor reads and writes the existing
+project JSON plans and calls the same composition and render functions as the
+CLI; it has no database or second data store.
+
+Start it for an existing project with:
+
+```bash
+uv run comic web <name> [--config config.toml]
+```
+
+The default `[web]` settings are `host = "127.0.0.1"` and `port = 8000`.
+No browser is opened on the headless machine. From a laptop, create an SSH
+tunnel and open `http://localhost:8000`:
+
+```bash
+ssh -L 8000:127.0.0.1:8000 user@server
+```
+
+Use `tmux` around the server command for long renders that must survive a
+closed SSH session. Panel rendering calls `render_project()` with
+`force=True`, so ComfyUI starts and stops with the same memory rules as the
+CLI. Progress remains in `projects/<name>/logs/comfy.log`; `comic status
+<name>` reports the file-based phase state. The web backend allows one render
+at a time.
+
+The editor supports layout changes, panel slot swaps, scene/shot/mood edits,
+relative bubble dragging and coordinate fields, bubble text/type editing,
+seed re-rolls, composition previews, and panel re-renders. Final prompts are
+still assembled by `build_panel_specs()` from the JSON fields; the web UI does
+not introduce a prompt override or pixel-based layout field.
+
+`web.token` is optional for loopback use. A non-loopback `web.host` requires a
+token and prints a warning at startup. When a token is set, every route,
+including static files and images, requires it. The browser can use HTTP Basic
+authentication with the token as password; API clients can use
+`X-Comic-Token`, a Bearer token, or the `comic_token` cookie. Tokens are
+compared with `secrets.compare_digest`. Image routes resolve symlinks and
+reject paths outside the configured projects directory.
+
+The API, authentication, path safety, JSON validation, composition, and CLI
+render handoff are covered by `tests/test_web.py`. A real headless Uvicorn
+smoke test also returned HTTP 200 for `/api/health`, `/api/state`, `/`, and
+`/static/app.js`, and was stopped afterwards. A manual browser check of
+pointer dragging and token login from a laptop is still required because the
+server is headless.
+
+## 11. Remaining verification points
 
 The following items remain open and must be verified locally rather than
 assumed:
@@ -506,6 +682,8 @@ assumed:
 - controlled Turing stability and VRAM testing at the production resolution
   and step count, including repeated runs;
 - image-quality assessment and consistency beyond the single smoke-test prompt;
+- repeated 50-step production-resolution reference/edit quality and
+  character-consistency evaluation;
 - investigation of the `invalid value encountered in cast` warning seen in the
   short ComfyUI runs, including checks for black images or NaN-like output;
 - model-specific PyTorch/ComfyUI kernels on Turing;
@@ -517,7 +695,8 @@ assumed:
 - repeated full-resolution `--lowvram` runs, controlled VRAM peaks, image
   quality, and timing across prompts and resolutions;
 - real planner retry behavior and multi-page consistency;
-- a full-resolution build with the original 50-step workflow and controlled
-  quality and performance measurements;
+- a full-resolution multi-page build with the original 50-step workflow,
+  controlled quality/performance measurements, and model-handoff checks;
+- a manual laptop-browser check of web-editor dragging and token login;
 
 The LLM and image model must remain sequential in every future test.

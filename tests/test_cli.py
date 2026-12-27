@@ -110,3 +110,40 @@ def test_plan_command_calls_planner(
 
     assert result.exit_code == 0, result.output
     assert f"Planned page: {expected}" in result.output
+
+
+def test_invalid_configuration_is_a_cli_error(tmp_path: Path) -> None:
+    config_path = tmp_path / "broken.toml"
+    config_path.write_text("[paths\n", encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["status", "demo", "--config", str(config_path)])
+
+    assert result.exit_code != 0
+    assert "invalid configuration" in result.output
+
+
+def test_render_dry_run_requires_a_planned_page(tmp_path: Path) -> None:
+    config_path, page_root = _write_cli_project(tmp_path)
+    (page_root / "plan.json").unlink()
+
+    result = CliRunner().invoke(
+        app, ["render", "demo", "--dry-run", "--config", str(config_path)]
+    )
+
+    assert result.exit_code != 0
+    assert "Error" in result.output
+
+
+def test_render_runtime_error_is_a_cli_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_path, _ = _write_cli_project(tmp_path)
+
+    def fail_render(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("ComfyUI failed")
+
+    monkeypatch.setattr("comic.cli.render_project", fail_render)
+    result = CliRunner().invoke(app, ["render", "demo", "--config", str(config_path)])
+
+    assert result.exit_code != 0
+    assert "ComfyUI failed" in result.output

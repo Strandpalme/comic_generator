@@ -12,13 +12,18 @@ from comic.init import init_project
 from comic.planner import (
     PageDetails,
     PageSkeleton,
+    StoryBeat,
+    beat_path,
     build_page,
     next_page_number,
     panel_seed,
     parse_json_object,
+    plan_beat,
     plan_project,
     previous_page_summaries,
+    read_beat,
     validate_details,
+    write_beat,
 )
 from comic.schema import Character, Page
 
@@ -97,6 +102,31 @@ def test_next_page_number_skips_planned_pages(tmp_path: Path) -> None:
         (page_root / "plan.json").write_text("{}", encoding="utf-8")
 
     assert next_page_number(tmp_path) == 2
+
+
+def test_previous_summaries_use_numeric_order_and_beat_fallback(
+    tmp_path: Path,
+) -> None:
+    root = _project(tmp_path)
+    for number in (2, 10):
+        page_root = root / "pages" / f"{number:02d}"
+        page_root.mkdir(parents=True)
+        (page_root / "plan.json").write_text(
+            Page(page=number, layout="full_splash").model_dump_json(),
+            encoding="utf-8",
+        )
+    write_beat(root, StoryBeat(page=2, text="Beat aus Seite zwei"))
+    (root / "pages" / "10" / "plan.json").write_text(
+        Page(
+            page=10, layout="full_splash", beat="Beat aus Seite zehn"
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    assert previous_page_summaries(root, 11) == [
+        "Page 2: Beat aus Seite zwei",
+        "Page 10: Beat aus Seite zehn",
+    ]
 
 
 def test_parse_json_object_rejects_non_object() -> None:
@@ -222,3 +252,66 @@ def test_previous_page_summaries_include_only_earlier_beats(tmp_path: Path) -> N
         "Page 1: Erste Seite",
         "Page 2: Zweite Seite",
     ]
+
+
+def test_plan_from_beats_generates_and_uses_story_beat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project(tmp_path)
+    settings = _settings(tmp_path)
+    responses = [
+        json.dumps({"page": 1, "text": "Mira entdeckt den Kometen."}),
+        json.dumps(
+            {
+                "page": 1,
+                "layout": "full_splash",
+                "panels": [{"id": "p01", "slot": 0}],
+            }
+        ),
+        json.dumps(
+            {
+                "panels": [
+                    {
+                        "id": "p01",
+                        "scene": "A red comet over quiet blue mountains",
+                        "shot": "wide",
+                        "characters": ["mira"],
+                        "mood": "calm",
+                        "bubbles": [],
+                    }
+                ]
+            }
+        ),
+    ]
+    requests = _install_fake_api(monkeypatch, responses)
+
+    output = plan_project(settings, "demo", from_beats=True)
+
+    page = Page.model_validate_json(output.read_text(encoding="utf-8"))
+    assert page.beat == "Mira entdeckt den Kometen."
+    assert read_beat(tmp_path / "demo", 1).text == page.beat
+    assert len(requests) == 3
+    assert requests[0]["response_format"]["json_schema"]["name"] == "story_beat"
+    assert "Mira entdeckt den Kometen." in requests[1]["messages"][1]["content"]
+    assert (tmp_path / "demo" / "logs" / "plan-01-beat-1.json").is_file()
+
+
+def test_plan_beat_reuses_existing_beat_without_api(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path)
+    settings = _settings(tmp_path)
+    path = beat_path(root, 1)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_beat(root, StoryBeat(page=1, text="Vorhandener Beat"))
+    requests = _install_fake_api(monkeypatch, [])
+
+    assert plan_beat(settings, "demo", page=1) == path
+    assert requests == []
+
+
+def test_previous_summaries_include_unplanned_beat_files(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+    write_beat(root, StoryBeat(page=1, text="Erster Beat"))
+
+    assert previous_page_summaries(root, 2) == ["Page 1: Erster Beat"]

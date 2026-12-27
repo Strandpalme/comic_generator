@@ -5,10 +5,11 @@ tested without a GPU. The HTTP client talks to a running ComfyUI server;
 process management lives in comfy_server.py.
 """
 
+import hashlib
 import json
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from math import sqrt
 from pathlib import Path
@@ -16,13 +17,28 @@ from typing import Any
 
 import httpx
 
-from comic.comfy_server import comfy_server
+from comic.comfy_server import comfy_server, with_input_directory
 from comic.config import ComfyNodes, Settings
+from comic.file_utils import atomic_write_bytes
 from comic.layouts import Rect, get_slot_rect
-from comic.paths import logs_dir, page_dir, panel_image_path, panels_dir, project_dir
+from comic.paths import (
+    ensure_path_within,
+    logs_dir,
+    page_dir,
+    panel_image_path,
+    panels_dir,
+    project_dir,
+    reference_image_path,
+    references_dir,
+)
 from comic.prompts import build_negative_prompt, build_panel_prompt, load_characters
 from comic.schema import Character, Page, Project
-from comic.workflow import WorkflowValues, apply_workflow, load_workflow
+from comic.workflow import (
+    WorkflowValues,
+    apply_workflow,
+    load_workflow,
+    workflow_digest,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +89,19 @@ class PanelSpec:
     height: int
     image_path: Path
     meta_path: Path
+    reference_images: tuple[str, ...] = ()
+    reference_resolution: int | None = None
+    reference_hashes: tuple[str, ...] = ()
+    workflow_hash: str | None = None
+
+
+def _file_digest(path: Path) -> str:
+    """Hash a reference file so same-name replacements invalidate resume."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def build_panel_specs(
@@ -85,6 +114,8 @@ def build_panel_specs(
     multiple: int = 16,
     seed_override: int | None = None,
     panel_filter: str | None = None,
+    references_enabled: bool = False,
+    reference_resolution_max: int = 512,
 ) -> list[PanelSpec]:
     """Build render specs for the panels of one page.
 
@@ -94,6 +125,8 @@ def build_panel_specs(
     """
     page_root = Path(page_root)
     page_size = (project.page_width, project.page_height)
+    if reference_resolution_max <= 0:
+        raise ValueError("reference resolution limit must be positive")
     specs: list[PanelSpec] = []
     for panel in page.panels:
         if panel_filter is not None and panel.id != panel_filter:
@@ -102,6 +135,29 @@ def build_panel_specs(
         width, height = panel_resolution(
             page_size, rect, max_pixels=max_pixels, multiple=multiple
         )
+        reference_images: tuple[str, ...] = ()
+        reference_resolution: int | None = None
+        reference_hashes: tuple[str, ...] = ()
+        if references_enabled and panel.characters:
+            project_root = page_root.parent.parent
+            reference_paths = [
+                ensure_path_within(
+                    project_root, reference_image_path(project_root, character_id)
+                )
+                for character_id in panel.characters
+            ]
+            missing = [path.name for path in reference_paths if not path.is_file()]
+            if missing:
+                raise FileNotFoundError(
+                    f"missing character references for panel {panel.id}: "
+                    f"{', '.join(missing)}; run 'comic references' first"
+                )
+            reference_images = tuple(path.name for path in reference_paths)
+            reference_hashes = tuple(_file_digest(path) for path in reference_paths)
+            reference_cap = max(32, (reference_resolution_max // 32) * 32)
+            reference_resolution = min(
+                reference_cap, max(32, round(max(width, height) / 32) * 32)
+            )
         specs.append(
             PanelSpec(
                 panel_id=panel.id,
@@ -112,6 +168,9 @@ def build_panel_specs(
                 height=height,
                 image_path=panel_image_path(page_root, panel.id),
                 meta_path=panels_dir(page_root) / f"{panel.id}.meta.json",
+                reference_images=reference_images,
+                reference_resolution=reference_resolution,
+                reference_hashes=reference_hashes,
             )
         )
     if panel_filter is not None and not specs:
@@ -142,13 +201,17 @@ def write_meta(
         "width": spec.width,
         "height": spec.height,
         "workflow": workflow_name,
+        "reference_images": list(spec.reference_images),
+        "reference_resolution": spec.reference_resolution,
+        "reference_hashes": list(spec.reference_hashes),
+        "workflow_hash": spec.workflow_hash,
         "timestamp": datetime.now(UTC).isoformat(),
     }
-    Path(meta_path).write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    atomic_write_bytes(meta_path, (json.dumps(meta, indent=2) + "\n").encode("utf-8"))
 
 
-def is_up_to_date(spec: PanelSpec) -> bool:
-    """True when the panel PNG exists and its meta matches prompt and seed."""
+def is_up_to_date(spec: PanelSpec, *, workflow_name: str | None = None) -> bool:
+    """True when all render inputs recorded in the metadata still match."""
     if not spec.image_path.is_file():
         return False
     meta = read_meta(spec.meta_path)
@@ -156,9 +219,18 @@ def is_up_to_date(spec: PanelSpec) -> bool:
         return False
     return (
         meta.get("prompt") == spec.prompt
+        and meta.get("negative_prompt") == spec.negative_prompt
         and meta.get("seed") == spec.seed
         and meta.get("width") == spec.width
         and meta.get("height") == spec.height
+        and meta.get("reference_images", []) == list(spec.reference_images)
+        and meta.get("reference_resolution") == spec.reference_resolution
+        and meta.get("reference_hashes", []) == list(spec.reference_hashes)
+        and (workflow_name is None or meta.get("workflow") == workflow_name)
+        and (
+            spec.workflow_hash is None
+            or meta.get("workflow_hash") == spec.workflow_hash
+        )
     )
 
 
@@ -245,6 +317,8 @@ def render_panel(
         width=spec.width,
         height=spec.height,
         filename_prefix=spec.panel_id,
+        reference_images=spec.reference_images,
+        reference_resolution=spec.reference_resolution,
     )
     filled = apply_workflow(workflow, nodes, values)
     prompt_id = client.queue_prompt(filled)
@@ -252,9 +326,9 @@ def render_panel(
         prompt_id, timeout=timeout, poll_interval=poll_interval
     )
     image = extract_image(entry)
-    spec.image_path.parent.mkdir(parents=True, exist_ok=True)
-    spec.image_path.write_bytes(client.download_image(image))
-    write_meta(spec.meta_path, spec, workflow_name=workflow_name)
+    atomic_write_bytes(spec.image_path, client.download_image(image))
+    meta_spec = replace(spec, workflow_hash=workflow_digest(workflow))
+    write_meta(spec.meta_path, meta_spec, workflow_name=workflow_name)
     logger.info("panel %s rendered to %s", spec.panel_id, spec.image_path)
 
 
@@ -270,9 +344,12 @@ def selected_page_roots(project_root: str | Path, page: int | None) -> list[Path
     if not pages_root.is_dir():
         return []
     return sorted(
-        path
-        for path in pages_root.iterdir()
-        if path.is_dir() and (path / "plan.json").is_file()
+        (
+            path
+            for path in pages_root.iterdir()
+            if path.is_dir() and path.name.isdigit() and (path / "plan.json").is_file()
+        ),
+        key=lambda path: int(path.name),
     )
 
 
@@ -314,6 +391,7 @@ def render_project(
     if not page_roots:
         raise FileNotFoundError("no planned pages; run the plan phase first")
 
+    references_enabled = bool(settings.comfy.reference_workflow)
     specs: list[PanelSpec] = []
     for page_root in page_roots:
         page_plan = Page.model_validate_json(
@@ -329,32 +407,89 @@ def render_project(
                 multiple=settings.defaults.render_multiple,
                 seed_override=seed,
                 panel_filter=panel,
+                references_enabled=references_enabled,
+                reference_resolution_max=(settings.comfy.reference_resolution_max),
             )
         )
 
+    for spec in specs:
+        ensure_path_within(project_root, spec.image_path)
+        ensure_path_within(project_root, spec.meta_path)
+
+    base_workflow_path = Path(settings.comfy.workflow)
+    reference_workflow_path = (
+        Path(settings.comfy.reference_workflow)
+        if settings.comfy.reference_workflow
+        else None
+    )
+    reference_nodes = settings.comfy.reference_nodes
+
+    def workflow_for(spec: PanelSpec) -> tuple[Path, ComfyNodes]:
+        if spec.reference_images:
+            if reference_workflow_path is None or reference_nodes is None:
+                raise ValueError(
+                    "reference_workflow and reference_nodes must be configured"
+                )
+            return reference_workflow_path, reference_nodes
+        return base_workflow_path, settings.comfy.nodes
+
+    # Load existing workflows before the resume check so edits to a workflow
+    # file invalidate old panels even when its filename stays the same. A
+    # missing workflow is left unchecked here for backward-compatible resume;
+    # it is reported below if rendering is actually needed.
+    workflows: dict[Path, dict[str, Any]] = {}
+    workflow_paths: list[Path] = []
+    workflow_nodes: list[ComfyNodes] = []
+    prepared_specs: list[PanelSpec] = []
+    for spec in specs:
+        workflow_path, nodes = workflow_for(spec)
+        if workflow_path.is_file():
+            if workflow_path not in workflows:
+                workflows[workflow_path] = load_workflow(workflow_path)
+            spec = replace(
+                spec, workflow_hash=workflow_digest(workflows[workflow_path])
+            )
+        prepared_specs.append(spec)
+        workflow_paths.append(workflow_path)
+        workflow_nodes.append(nodes)
+    specs = prepared_specs
+
     rendered = [False] * len(specs)
-    pending = [
-        index for index, spec in enumerate(specs) if force or not is_up_to_date(spec)
-    ]
+    pending: list[int] = []
+    for index, spec in enumerate(specs):
+        if force:
+            pending.append(index)
+            continue
+        workflow_path = workflow_paths[index]
+        workflow_name = workflow_path.name if workflow_path.is_file() else None
+        if not is_up_to_date(spec, workflow_name=workflow_name):
+            pending.append(index)
     if not pending:
         return [(spec.panel_id, False) for spec in specs]
 
-    workflow_path = Path(settings.comfy.workflow)
-    if not workflow_path.is_file():
-        raise FileNotFoundError(f"workflow file not found: {workflow_path}")
-    workflow = load_workflow(workflow_path)
+    for index in pending:
+        workflow_path = workflow_paths[index]
+        if not workflow_path.is_file():
+            raise FileNotFoundError(f"workflow file not found: {workflow_path}")
+
+    comfy_settings = settings.comfy
+    if any(specs[index].reference_images for index in pending):
+        comfy_settings = with_input_directory(
+            settings.comfy, references_dir(project_root)
+        )
     log_file = logs_dir(project_root) / "comfy.log"
     with (
-        comfy_server(settings.comfy, log_file=log_file) as base_url,
+        comfy_server(comfy_settings, log_file=log_file) as base_url,
         httpx.Client(base_url=base_url, timeout=60.0) as http_client,
     ):
         client = ComfyClient(http_client)
         for index in pending:
             spec = specs[index]
+            workflow_path = workflow_paths[index]
             render_panel(
                 client,
-                workflow,
-                settings.comfy.nodes,
+                workflows[workflow_path],
+                workflow_nodes[index],
                 spec,
                 workflow_name=workflow_path.name,
             )

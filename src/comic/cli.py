@@ -1,5 +1,6 @@
 """Command-line interface for the comic generator."""
 
+import logging
 from pathlib import Path
 
 import typer
@@ -7,6 +8,15 @@ import typer
 from comic.compose import compose_project_page
 from comic.config import Settings, load_settings
 from comic.init import init_project
+from comic.paths import project_dir
+from comic.prompts import load_characters
+from comic.render import (
+    build_panel_specs,
+    is_up_to_date,
+    render_project,
+    selected_page_roots,
+)
+from comic.schema import Page, Project
 from comic.status import project_status
 
 app = typer.Typer(help="Generate and compose comic pages.")
@@ -87,6 +97,66 @@ def status(
         if page.composed:
             state += ", composed"
         typer.echo(f"  page {page.page:02d}: {state}")
+
+
+@app.command()
+def render(
+    name: str = typer.Argument(..., help="Project name."),
+    page: int = typer.Option(None, "--page", "-p", min=1, help="Page number."),
+    panel: str = typer.Option(None, "--panel", help="Render only this panel id."),
+    seed: int = typer.Option(None, "--seed", min=0, help="Override the panel seed."),
+    force: bool = typer.Option(False, "--force", help="Re-render even if up to date."),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Show prompts and sizes without rendering."
+    ),
+    config: Path = typer.Option(
+        Path("config.toml"),
+        "--config",
+        "-c",
+        help="Configuration file.",
+    ),
+) -> None:
+    """Render panel images for a project via ComfyUI."""
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    settings = _load(config)
+    try:
+        if dry_run:
+            project_root = project_dir(settings.paths.projects_root, name)
+            if not project_root.is_dir():
+                raise FileNotFoundError(f"project not found: {project_root}")
+            project = Project.model_validate_json(
+                (project_root / "project.json").read_text(encoding="utf-8")
+            )
+            characters = load_characters(project_root)
+            for page_root in selected_page_roots(project_root, page):
+                page_plan = Page.model_validate_json(
+                    (page_root / "plan.json").read_text(encoding="utf-8")
+                )
+                for spec in build_panel_specs(
+                    project,
+                    page_plan,
+                    characters,
+                    page_root,
+                    max_pixels=settings.defaults.render_max_pixels,
+                    multiple=settings.defaults.render_multiple,
+                    seed_override=seed,
+                    panel_filter=panel,
+                ):
+                    typer.echo(
+                        f"{spec.panel_id} {spec.width}x{spec.height} seed={spec.seed}"
+                    )
+                    typer.echo(f"  prompt: {spec.prompt}")
+                    up_to_date = is_up_to_date(spec)
+                    typer.echo(f"  {'up to date' if up_to_date else 'will render'}")
+            return
+        results = render_project(
+            settings, name, page=page, panel=panel, seed=seed, force=force
+        )
+    except (FileNotFoundError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from error
+    for panel_id, rendered in results:
+        state = "rendered" if rendered else "up to date, skipped"
+        typer.echo(f"panel {panel_id}: {state}")
 
 
 @app.command()

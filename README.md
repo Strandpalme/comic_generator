@@ -52,6 +52,20 @@ uv run comic status <name>
 Shows which pages are planned, how many panel images exist, and which pages
 are composed. Useful over SSH/tmux while long renders run.
 
+## Render panels
+
+```bash
+uv run comic render <name> [--page N] [--panel ID] [--seed S] [--force]
+uv run comic render <name> --dry-run
+```
+
+`--dry-run` prints the final prompt and target resolution per panel without
+starting ComfyUI. Real renders start headless ComfyUI, render each missing
+panel, and stop the server again. Panels are skipped when their PNG and
+`.meta.json` already match prompt and seed (`--force` overrides). Requires
+`comfy.dir` and an API-format workflow file plus the `[comfy.nodes]` mapping
+in `config.toml`. ComfyUI output is logged to `projects/<name>/logs/comfy.log`.
+
 ## Project layout
 
 The `src/comic/` package contains the application code. The JSON files under

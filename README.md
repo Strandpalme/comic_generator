@@ -1,20 +1,21 @@
 # Comic Generator
 
-A local, offline comic page generator. M0 provides the data models,
-configuration loading, layout geometry, and project path helpers. M1 adds
-Pillow-based page composition with placeholder panels and dialog. M2 adds
-ComfyUI panel rendering; M3 adds LLM server management and two-step page
-planning through llama-server or Strata. M4 adds the end-to-end `build`
-orchestration for one or multiple pages. M5 adds optional story beats,
-character-reference rendering, bubble tails, and PDF export. M6 adds the
-optional local web arrangement editor; the CLI remains the primary interface.
+Ein lokaler, offline Comic-Seiten-Generator. M0 stellt Datenmodelle,
+das Laden der Konfiguration, Layout-Geometrie und Projektpfad-Helfer bereit. M1
+ergänzt Pillow-basierte Seitensetzung mit Platzhalter-Panels und Dialog. M2
+ergänzt ComfyUI-Panel-Rendering; M3 ergänzt LLM-Serververwaltung und
+zweistufige Seitenplanung über llama-server oder Strata. M4 ergänzt die
+End-to-End-`build`-Orchestrierung für eine oder mehrere Seiten. M5 ergänzt
+optionale Story-Beats, Charakterreferenz-Rendering, Bubble-Schwänze und
+PDF-Export. M6 ergänzt den optionalen lokalen Web-Arrangement-Editor; die CLI
+bleibt die primäre Schnittstelle.
 
-Installation of the external components (CUDA, llama.cpp, ComfyUI, models)
-is documented in German: [docs/INSTALLATION.md](docs/INSTALLATION.md).
+Die Installation der externen Komponenten (CUDA, llama.cpp, ComfyUI und
+Modelle) ist in [docs/INSTALLATION.md](docs/INSTALLATION.md) dokumentiert.
 
-## Development
+## Entwicklung
 
-Python 3.11 or newer and `uv` are required.
+Python 3.11 oder neuer und `uv` werden benötigt.
 
 ```bash
 uv sync
@@ -23,118 +24,126 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-The current suite has **166 passing tests**; Ruff and the lockfile/diff checks
-also pass. GPU smoke tests are separate and are not required for the unit suite.
+Die aktuelle Testsuite umfasst **166 bestandene Tests**; Ruff sowie
+Lockfile-/Diff-Prüfungen sind ebenfalls erfolgreich. GPU-Smoke-Tests sind
+separat und für die Unit-Suite nicht erforderlich.
 
-## Configuration
+## Konfiguration
 
-Copy `config.example.toml` to `config.toml` and adjust the local paths and
-server settings. Set `paths.projects_root` to the directory containing your
-projects. The local configuration and `projects/` directory are ignored by
-Git.
+Kopiere `config.example.toml` nach `config.toml` und passe die lokalen Pfade
+und Server-Einstellungen an. Setze `paths.projects_root` auf das Verzeichnis,
+in dem deine Projekte liegen. Die lokale Konfiguration und das Verzeichnis
+`projects/` werden von Git ignoriert.
 
-`llama.server_type` selects `llama` (the default) or `strata`. `model_name` is
-the optional OpenAI API identifier, and `server_cwd` optionally sets the
-server working directory. The `[planner]` block configures `reasoning_effort`,
-`temperature`, and `max_tokens`; empty `reasoning_effort` uses the server
-default. Set `defaults.font_path` to a Unicode font that supports the
-project's dialog language.
+`llama.server_type` wählt `llama` (Standard) oder `strata`. `model_name` ist
+die optionale OpenAI-API-Kennung, und `server_cwd` kann optional das
+Arbeitsverzeichnis des Servers setzen. Der Block `[planner]` konfiguriert
+`reasoning_effort`, `temperature` und `max_tokens`; ein leeres
+`reasoning_effort` verwendet den Server-Standard. Setze `defaults.font_path`
+auf eine Unicode-Schrift, die die Dialogsprache des Projekts unterstützt.
 
-## Plan a page
+## Seite planen
 
-Create a project with:
+Erstelle ein Projekt mit:
 
 ```bash
 uv run comic init <name> [--title T] [--language de] [--style S]
 ```
 
-This writes `projects/<name>/project.json`, `characters.json`, and the
-`pages/` and `logs/` folders. Page size defaults come from `config.toml`.
-Optionally write `projects/<name>/story.md` with the synopsis and fill in
-`characters.json`; without `story.md`, the title and style are used as the
-synopsis.
+Dies schreibt `projects/<name>/project.json`, `characters.json` sowie die
+Ordner `pages/` und `logs/`. Die Standardwerte für die Seitengröße stammen aus
+`config.toml`. Optional schreibe `projects/<name>/story.md` mit der Synopsis
+und fülle `characters.json`; ohne `story.md` werden Titel und Stil als
+Synopsis verwendet.
 
-Plan the first unplanned page, or select one explicitly:
+Plane die erste noch nicht geplante Seite oder wähle eine ausdrücklich aus:
 
 ```bash
 uv run comic plan <name> [--page N] [--force]
 ```
 
-The planner makes separate 1b (layout and slots) and 1c (panel details) LLM
-calls with Pydantic-generated JSON schemas. It validates responses, retries
-twice with error feedback, and assigns deterministic panel seeds in code.
-Existing plans are not overwritten without `--force`. The LLM server is
-started and stopped by the command; do not run ComfyUI at the same time.
-Server output is written to `projects/<name>/logs/llm.log`, and raw planning
-responses to `projects/<name>/logs/plan-*.json`. Bubble coordinates are left
-unset by the planner; it uses anchors so the composition code remains in
-control of geometry.
+Der Planer führt separate 1b- (Layout und Slots) und 1c-LLM-Aufrufe
+(Panel-Details) mit von Pydantic erzeugten JSON-Schemata aus. Er validiert
+Antworten, wiederholt bei Validierungsfehlern bis zu zweimal mit
+Fehlerrückmeldung und vergibt deterministische Panel-Seeds im Code.
+Vorhandene Pläne werden ohne `--force` nicht überschrieben. Der LLM-Server
+wird vom Befehl gestartet und beendet; starte ComfyUI nicht gleichzeitig.
+Serverausgabe wird in `projects/<name>/logs/llm.log` und Rohantworten in
+`projects/<name>/logs/plan-*.json` geschrieben. Bubble-Koordinaten bleiben
+vom Planer ungesetzt; er verwendet Anker, damit die Kompositionslogik die
+Geometrie kontrolliert.
 
-### Optional story beats (M5)
+### Optionale Story-Beats (M5)
 
-The three-step planning flow can generate a separate story beat (1a) before
-the page skeleton (1b) and panel details (1c):
+Der dreistufige Planungsablauf kann vor dem Seiten-Skeleton (1b) und den
+Panel-Details (1c) einen separaten Story-Beat (1a) erzeugen:
 
 ```bash
 uv run comic beats <name> [--page N] [--force]
 uv run comic plan <name> --from-beats
-# Or use beats while building missing pages:
+# Oder Beats beim Erstellen fehlender Seiten verwenden:
 uv run comic build <name> --from-beats
 ```
 
-A beat is stored as `projects/<name>/pages/NN/beat.json` and is reused by
-later planning calls. Existing beats are only replaced with `--force`.
-Earlier planned pages and available beats provide short context for subsequent
-pages. Without `--from-beats`, planning retains the original two-step behavior.
+Ein Beat wird als `projects/<name>/pages/NN/beat.json` gespeichert und von
+späteren Planungsaufrufen wiederverwendet. Vorhandene Beats werden nur mit
+`--force` ersetzt. Frühere geplante Seiten und verfügbare Beats liefern kurze
+Kontextinformationen für folgende Seiten. Ohne `--from-beats` bleibt das
+ursprüngliche zweistufige Verhalten erhalten.
 
-## Compose a page
+## Seite komponieren
 
-After planning (or manually creating `pages/NN/plan.json`), run:
+Nach der Planung (oder nach manuell erstellter `pages/NN/plan.json`) führe aus:
 
 ```bash
 uv run comic compose <name> [--page N]
 ```
 
-Existing `pages/NN/panels/<id>.png` files are used when present. Missing panel
-images are replaced by text-free placeholders. The composed page is written to
-`pages/NN/page.png`. Bubbles support optional relative `tail_x` and `tail_y`
-coordinates (0..1 within the panel), with an anchor-based fallback.
+Vorhandene `pages/NN/panels/<id>.png`-Dateien werden verwendet, wenn sie
+vorhanden sind. Fehlende Panelbilder werden durch textfreie Platzhalter
+ersetzt. Die komponierte Seite wird als `pages/NN/page.png` geschrieben.
+Bubbles unterstützen optionale relative `tail_x`- und `tail_y`-Koordinaten
+(0..1 innerhalb des Panels), mit anchor-basiertem Fallback.
 
-## Check progress
+## Fortschritt prüfen
 
 ```bash
 uv run comic status <name>
 ```
 
-Shows which pages are planned, how many panel images exist, and which pages
-are composed. Useful over SSH/tmux while long renders run.
+Zeigt, welche Seiten geplant sind, wie viele Panelbilder vorhanden sind und
+welche Seiten komponiert sind. Nützlich über SSH/tmux, während lange Renders
+laufen.
 
-## Render panels
+## Panels rendern
 
 ```bash
 uv run comic render <name> [--page N] [--panel ID] [--seed S] [--force]
 uv run comic render <name> --dry-run
 ```
 
-`--dry-run` prints the final prompt and target resolution per panel without
-starting ComfyUI. Real renders start headless ComfyUI, render each missing
-panel, and stop the server again. Panels are skipped when their PNG and
-`.meta.json` already match prompt and seed (`--force` overrides). Requires
-`comfy.dir` and an API-format workflow file plus the `[comfy.nodes]` mapping
-in `config.toml`. ComfyUI output is logged to `projects/<name>/logs/comfy.log`.
+`--dry-run` gibt den finalen Prompt und die Zielauflösung pro Panel aus,
+ohne ComfyUI zu starten. Echte Renders starten headless ComfyUI, rendern
+jedes fehlende Panel und stoppen den Server anschließend. Panels werden
+übersprungen, wenn deren PNG und `.meta.json` bereits zu Prompt und Seed
+passen (`--force` überschreibt dies). Benötigt werden `comfy.dir`, eine
+Workflow-Datei im API-Format und das Mapping `[comfy.nodes]` in
+`config.toml`. Die ComfyUI-Ausgabe wird in
+`projects/<name>/logs/comfy.log` protokolliert.
 
-### Character references (M5, opt-in)
+### Charakterreferenzen (M5, optional)
 
-Generate one character sheet per entry in `characters.json` with the normal
-text-to-image workflow:
+Erzeuge eine Character Sheet pro Eintrag in `characters.json` mit dem
+normalen Text-to-Image-Workflow:
 
 ```bash
 uv run comic references <name> [--force]
 ```
 
-The images and their metadata are stored in `projects/<name>/references/`.
-To use them for character-consistent panel rendering, set an API-format edit
-workflow and its node mapping in `config.toml`:
+Die Bilder und ihre Metadaten werden in `projects/<name>/references/`
+abgelegt. Um sie für charakterkonsistentes Panel-Rendering zu verwenden,
+setze einen API-Format-Edit-Workflow und dessen Node-Mapping in
+`config.toml`:
 
 ```toml
 [comfy]
@@ -153,91 +162,98 @@ reference_images = { node = "6", input = "images" }
 reference_resolution = { node = "6", input = "resolution" }
 ```
 
-The bundled edit workflow uses ComfyUI's `TextEncodeQwenImage21` node and
-supports up to 16 references. Its explicit `EmptySD3LatentImage` node keeps the
-panel geometry independent of the reference image's aspect ratio;
-`reference_resolution_max` limits reference encoding (512 by default for 8 GB
-VRAM). Panels with characters require their reference files and use the edit
-workflow; panels without characters keep using the normal workflow.
-Reference images and resolution, prompt, negative prompt, seed, workflow
-content, and reference-content hashes participate in resume checks. Generated
-images and metadata use atomic same-directory writes. With
-`reference_workflow` empty (the default), existing text-to-image rendering is
-unchanged.
+Der mitgelieferte Edit-Workflow verwendet den Knoten
+`TextEncodeQwenImage21` von ComfyUI und unterstützt bis zu 16 Referenzen. Sein expliziter
+`EmptySD3LatentImage`-Knoten hält die Panel-Geometrie unabhängig vom
+Seitenverhältnis des Referenzbildes; `reference_resolution_max` begrenzt die
+Referenzkodierung (standardmäßig 512 für 8 GB VRAM). Panels mit Charakteren
+benötigen ihre Referenzdateien und verwenden den Edit-Workflow; Panels ohne
+Charaktere verwenden weiterhin den normalen Workflow. Referenzbilder und
+deren Auflösung, Prompt, Negativprompt, Seed, Workflow-Inhalt und Hashes der
+Referenzinhalte fließen in Resume-Prüfungen ein. Beim Erzeugen von Bildern
+und Metadaten werden atomare Schreibzugriffe im selben Verzeichnis verwendet.
+Bei leerem `reference_workflow` (Standard) bleibt das vorhandene
+Text-to-Image-Rendering unverändert.
 
-## Build a project
+## Projekt bauen
 
 ```bash
 uv run comic build <name> [--page N | --pages N] [--force] [--from-beats]
 ```
 
-`build` plans missing pages, renders the selected panels, and composes the
-selected pages in that order. Without options it builds all existing plans,
-or page 1 when no plan exists. `--page N` selects one page; `--pages N`
-selects the next N pages starting at the first unplanned page. Existing plans
-are reused, and `--force` re-renders panels without replacing plans.
+`build` plant fehlende Seiten, rendert die ausgewählten Panels und komponiert
+die ausgewählten Seiten in dieser Reihenfolge. Ohne Optionen werden alle
+vorhandenen Pläne gebaut, oder Seite 1, wenn kein Plan vorhanden ist.
+`--page N` wählt eine Seite; `--pages N` wählt die nächsten N Seiten ab der
+ersten ungeplanten Seite. Vorhandene Pläne werden wiederverwendet; `--force`
+rendert Panels neu, ohne Pläne zu ersetzen.
 
-The LLM server is stopped before ComfyUI starts, and ComfyUI is stopped before
-composition. If every selected panel is already current, ComfyUI is not
-started. Server and raw planning logs remain under `projects/<name>/logs/`;
-use `comic status <name>` to inspect progress.
+Der LLM-Server wird beendet, bevor ComfyUI startet; ComfyUI wird vor der
+Komposition beendet. Wenn alle ausgewählten Panels bereits aktuell sind,
+wird ComfyUI nicht gestartet. Server- und Rohplanungslogs bleiben unter
+`projects/<name>/logs/`; nutze `comic status <name>` zur Fortschrittsprüfung.
 
-## Export a PDF (M5)
+## PDF-Export (M5)
 
-After composing all planned pages, export them in page order:
+Nach dem Komponieren aller geplanten Seiten exportiere sie in Seitenreihenfolge:
 
 ```bash
 uv run comic pdf <name> [--config config.toml]
 ```
 
-The result is `projects/<name>/comic.pdf`. Export fails if a planned page has
-no composed `page.png`, rather than silently producing an incomplete comic.
-The PDF writer uses Pillow and adds no new dependency.
+Das Ergebnis ist `projects/<name>/comic.pdf`. Der Export schlägt fehl, wenn
+eine geplante Seite kein komponiertes `page.png` hat, statt stillschweigend
+ein unvollständiges Comic zu erzeugen. Der PDF-Writer verwendet Pillow und
+fügt keine neue Abhängigkeit hinzu.
 
-## Web arrangement editor (M6)
+## Web-Arrangement-Editor (M6)
 
-The optional local editor provides page and panel previews, layout switching,
-panel slot swapping, bubble text/type editing, relative bubble dragging, seed
-re-rolls, and panel re-rendering. It uses the same JSON plans and the same
-`render_project()` and `compose_project_page()` functions as the CLI. It does
-not provide story planning or model management.
+Der optionale lokale Editor bietet Seiten- und Panel-Vorschauen,
+Layout-Wechsel, Panel-Slot-Tausch, Bubble-Text-/Typ-Bearbeitung, relatives
+Bubble-Ziehen, Seed-Neuwürfel und Panel-Neurenderings. Er verwendet dieselben
+JSON-Pläne und dieselben Funktionen `render_project()` und
+`compose_project_page()` wie die CLI. Er bietet keine Story-Planung oder
+Modellverwaltung.
 
-Install the locked dependencies and start it for an existing project:
+Installiere die gesperrten Abhängigkeiten und starte den Editor für ein
+vorhandenes Projekt:
 
 ```bash
 uv sync
 uv run comic web <name> [--config config.toml]
 ```
 
-The default bind address is `127.0.0.1:8000`; no browser is opened on the
-headless machine. For a laptop, use an SSH tunnel and then open
-`http://localhost:8000` in the laptop browser:
+Die Standard-Bind-Adresse ist `127.0.0.1:8000`; auf dem Headless-Rechner wird
+kein Browser geöffnet. Auf einem Laptop verwende einen SSH-Tunnel und öffne
+anschließend `http://localhost:8000` im Browser des Laptops:
 
 ```bash
 ssh -L 8000:127.0.0.1:8000 user@server
 ```
 
-Run the server under `tmux` when long renders should survive a disconnected
-SSH session. Panel renders still use headless ComfyUI and write progress to
-`projects/<name>/logs/comfy.log`; use `comic status <name>` for phase status.
-Only one web render runs at a time.
+Starte den Server unter `tmux`, wenn lange Renders eine getrennte SSH-Sitzung
+überstehen sollen. Panel-Renders verwenden weiterhin headless ComfyUI und
+schreiben den Fortschritt in `projects/<name>/logs/comfy.log`; nutze
+`comic status <name>` für den Phasenstatus. Es läuft nur ein Web-Render
+gleichzeitig.
 
-`[web]` in `config.toml` controls `host`, `port`, and `token`. Keep the
-loopback default for SSH tunnels. A non-loopback bind requires `web.token`
-and prints a startup warning. With a token, the browser uses HTTP Basic
-authentication with the token as password; API clients can also send
-`X-Comic-Token`, a Bearer token, or the `comic_token` cookie. Every route,
-including static files and images, requires the token when it is configured.
+`[web]` in `config.toml` steuert `host`, `port` und `token`. Behalte den
+Loopback-Standard für SSH-Tunnel. Eine Nicht-Loopback-Bindung erfordert
+`web.token` und gibt eine Warnung beim Start aus. Mit Token verwendet der
+Browser HTTP Basic Authentication mit dem Token als Passwort; API-Clients
+können zusätzlich `X-Comic-Token`, ein Bearer-Token oder das
+`comic_token`-Cookie senden. Jede Route, einschließlich statischer Dateien
+und Bilder, erfordert das Token, wenn es konfiguriert ist.
 
-## Project layout
+## Projektstruktur
 
-The `src/comic/` package contains the application code. The JSON files under
-`projects/<name>/` are the interface between the planning, rendering, and
-composition phases. `llm_server.py` manages the LLM subprocess,
-`planner.py` implements the two planning steps and optional story beats,
-`references.py` generates character sheets, `pdf.py` exports composed pages,
-`build.py` orchestrates the end-to-end phases, and `prompts.py` assembles the
-final image prompt by code:
-style prefix + verbatim character descriptions +
-scene + shot + mood, plus a text-avoidance negative prompt (generated images
-never contain text).
+Das Paket `src/comic/` enthält den Anwendungscode. Die JSON-Dateien unter
+`projects/<name>/` sind die Schnittstelle zwischen den Planungs-, Render- und
+Kompositionsphasen. `llm_server.py` verwaltet den LLM-Subprozess,
+`planner.py` implementiert die zwei Planungsschritte und optionale
+Story-Beats, `references.py` erzeugt Character Sheets, `pdf.py` exportiert
+komponierte Seiten, `build.py` orchestriert die End-to-End-Phasen, und
+`prompts.py` setzt den finalen Bildprompt im Code zusammen:
+Stil-Präfix + wörtliche Charakterbeschreibungen + `scene` + `shot` + `mood`,
+plus einen Negativprompt zur Textvermeidung (generierte Bilder enthalten nie
+Text).
